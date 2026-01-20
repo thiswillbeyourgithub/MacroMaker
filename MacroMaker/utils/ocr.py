@@ -5,6 +5,7 @@ OCR functionality using tesseract to find text locations on screen.
 import pytesseract
 from PIL import Image
 import pyautogui
+import os
 from typing import List, Tuple, Optional
 
 
@@ -14,7 +15,15 @@ class OCRHandler:
     def __init__(self, tesseract_path: Optional[str] = None):
         """Initialize OCR handler with optional tesseract path."""
         if tesseract_path:
+            if not os.path.exists(tesseract_path):
+                raise FileNotFoundError(f"Tesseract not found at specified path: {tesseract_path}")
             pytesseract.pytesseract.tesseract_cmd = tesseract_path
+        
+        # Test tesseract availability
+        try:
+            pytesseract.get_tesseract_version()
+        except Exception as e:
+            raise RuntimeError(f"Tesseract not available or not properly installed: {e}")
     
     def find_text_location(self, screenshot: Image.Image, target_text: str) -> Optional[Tuple[int, int]]:
         """

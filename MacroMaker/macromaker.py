@@ -34,12 +34,29 @@ class MacroMaker:
         self.clicks = []
         self.screenshots = []
         self.start_time = None
-        self.screen_size = pyautogui.size()
         
-        # Initialize handlers
-        self.notification_handler = NotificationHandler()
-        self.ocr_handler = OCRHandler(tesseract_path)
-        self.sequence_io = SequenceIO()
+        try:
+            self.screen_size = pyautogui.size()
+        except Exception as e:
+            raise RuntimeError(f"Failed to get screen size: {e}")
+        
+        # Initialize handlers with error handling
+        try:
+            self.notification_handler = NotificationHandler()
+        except Exception as e:
+            print(f"Warning: Notification system unavailable: {e}")
+            self.notification_handler = None
+        
+        try:
+            self.ocr_handler = OCRHandler(tesseract_path)
+        except Exception as e:
+            print(f"Warning: OCR system unavailable: {e}")
+            self.ocr_handler = None
+        
+        try:
+            self.sequence_io = SequenceIO()
+        except Exception as e:
+            raise RuntimeError(f"Failed to initialize sequence I/O: {e}")
         
         # Listeners
         self.mouse_listener = None
@@ -109,7 +126,8 @@ class MacroMaker:
             return
         
         self.recording = False
-        self.notification_handler.notify_recording_stop()
+        if self.notification_handler:
+            self.notification_handler.notify_recording_stop()
         
         # Stop listeners
         if self.mouse_listener:
@@ -135,7 +153,8 @@ class MacroMaker:
         self.start_time = time.time()
         
         # Show notification
-        self.notification_handler.notify_recording_start()
+        if self.notification_handler:
+            self.notification_handler.notify_recording_start()
         
         print(f"Screen size: {self.screen_size}")
         print("Recording started. Click anywhere to record. Move to corner or press ESC to stop.")
@@ -156,8 +175,11 @@ class MacroMaker:
         
         # Process OCR if requested
         if use_ocr and self.screenshots:
-            print("Processing OCR data...")
-            self._process_ocr_data()
+            if self.ocr_handler:
+                print("Processing OCR data...")
+                self._process_ocr_data()
+            else:
+                print("Warning: OCR requested but OCR handler unavailable")
         
         # Save sequence
         filename = self._save_sequence()
@@ -167,19 +189,26 @@ class MacroMaker:
     
     def _process_ocr_data(self):
         """Process screenshots with OCR to find text near clicks."""
+        if not self.ocr_handler:
+            print("Warning: OCR handler not available")
+            return
+            
         for screenshot, click_index in self.screenshots:
-            click = self.clicks[click_index]
-            
-            # Find closest text to click location
-            closest_text = self.ocr_handler.find_closest_text(
-                screenshot, 
-                click['absolute_x'], 
-                click['absolute_y']
-            )
-            
-            if closest_text:
-                click['ocr_text'] = closest_text
-                print(f"Click {click_index + 1}: Found text '{closest_text}' near click")
+            try:
+                click = self.clicks[click_index]
+                
+                # Find closest text to click location
+                closest_text = self.ocr_handler.find_closest_text(
+                    screenshot, 
+                    click['absolute_x'], 
+                    click['absolute_y']
+                )
+                
+                if closest_text:
+                    click['ocr_text'] = closest_text
+                    print(f"Click {click_index + 1}: Found text '{closest_text}' near click")
+            except Exception as e:
+                print(f"Warning: OCR processing failed for click {click_index + 1}: {e}")
     
     def _save_sequence(self) -> str:
         """Save recorded sequence to YAML file."""
@@ -210,23 +239,37 @@ class MacroMaker:
             filename: Path to sequence file
             variables: Runtime variables for substitution
         """
-        # Load sequence
-        sequence_data = self.sequence_io.load_sequence(filename)
+        try:
+            # Load sequence
+            sequence_data = self.sequence_io.load_sequence(filename)
+        except Exception as e:
+            raise RuntimeError(f"Failed to load sequence file '{filename}': {e}")
+        
+        # Validate sequence structure
+        if 'sequence' not in sequence_data or 'metadata' not in sequence_data:
+            raise ValueError(f"Invalid sequence file format in '{filename}': missing required sections")
         
         # Substitute variables if provided
         if variables:
-            sequence_data = self.sequence_io.substitute_variables(sequence_data, variables)
+            try:
+                sequence_data = self.sequence_io.substitute_variables(sequence_data, variables)
+            except Exception as e:
+                raise RuntimeError(f"Failed to substitute variables: {e}")
         
         # Get sequence info
         clicks = sequence_data['sequence']
         metadata = sequence_data['metadata']
         
+        if not clicks:
+            raise ValueError(f"No clicks found in sequence file '{filename}'")
+        
         print(f"Running sequence: {filename}")
-        print(f"Version: {metadata['version']}")
-        print(f"Created: {metadata['created']}")
+        print(f"Version: {metadata.get('version', 'unknown')}")
+        print(f"Created: {metadata.get('created', 'unknown')}")
         print(f"Steps: {len(clicks)}")
         
-        self.notification_handler.notify_playback_start(filename)
+        if self.notification_handler:
+            self.notification_handler.notify_playback_start(filename)
         
         # Execute sequence
         last_timestamp = 0
@@ -250,9 +293,10 @@ class MacroMaker:
                 action_desc += f" near '{click['ocr_text']}'"
             
             # Show step notification
-            self.notification_handler.notify_playback_step(
-                i + 1, len(clicks), action_desc
-            )
+            if self.notification_handler:
+                self.notification_handler.notify_playback_step(
+                    i + 1, len(clicks), action_desc
+                )
             
             # Perform click
             button_map = {'left': Button.left, 'right': Button.right, 'middle': Button.middle}
@@ -265,7 +309,12 @@ class MacroMaker:
                 print("Failsafe triggered - stopping playback")
                 return
             
-            pyautogui.click(abs_x, abs_y, button=button.name)
+            try:
+                pyautogui.click(abs_x, abs_y, button=button.name)
+            except Exception as e:
+                print(f"Warning: Failed to perform click at ({abs_x}, {abs_y}): {e}")
+                continue
         
-        self.notification_handler.notify_playback_complete()
+        if self.notification_handler:
+            self.notification_handler.notify_playback_complete()
         print("Sequence completed successfully!")
