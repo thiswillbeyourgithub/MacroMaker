@@ -18,14 +18,14 @@
 - ADDED: setup.py with all dependencies. REASON: enable package installation. STATUS: done
 - ADDED: bumpver.toml for version management. REASON: enable automated version bumping. STATUS: done
 - ADDED: VERSION constant to __main__.py. REASON: enable version tracking in CLI. STATUS: done
+- CREATED: utils/ directory structure (ocr.py, notification.py, io.py). REASON: organize utility modules. STATUS: done
 
 ## IN_PROGRESS
-- CREATE: utils/ directory structure (ocr.py, notification.py, io.py)
+- IMPLEMENT: basic CLI argument parsing (--record, --run, --failsafe)
 
 ## TODO
 - P0: Create basic package structure (__init__.py, __main__.py, macromaker.py)
 - P0: Create bumpver.toml with version 0.0.1
-- P0: Create utils/ directory structure (ocr.py, notification.py, io.py)
 - P1: Implement basic CLI argument parsing (--record, --run, --failsafe)
 - P1: Implement mouse click recording with relative coordinates
 - P1: Implement YAML file I/O for sequences
