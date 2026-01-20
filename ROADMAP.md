@@ -19,19 +19,17 @@
 - ADDED: bumpver.toml for version management. REASON: enable automated version bumping. STATUS: done
 - ADDED: VERSION constant to __main__.py. REASON: enable version tracking in CLI. STATUS: done
 - CREATED: utils/ directory structure (ocr.py, notification.py, io.py). REASON: organize utility modules. STATUS: done
+- IMPLEMENTED: CLI argument parsing with --record, --run, --failsafe, --ocr, --tesseract-install-path, --name. REASON: enable command line interface. STATUS: done
 
 ## IN_PROGRESS
-- IMPLEMENT: basic CLI argument parsing (--record, --run, --failsafe)
+- IMPLEMENT: core MacroMaker class with recording functionality
 
 ## TODO
-- P0: Create basic package structure (__init__.py, __main__.py, macromaker.py)
-- P0: Create bumpver.toml with version 0.0.1
-- P1: Implement basic CLI argument parsing (--record, --run, --failsafe)
+- P0: Implement core MacroMaker class with recording functionality
 - P1: Implement mouse click recording with relative coordinates
-- P1: Implement YAML file I/O for sequences
 - P1: Add failsafe corner detection and ESC key handling
-- P2: Implement OCR functionality with tesseract
-- P2: Add runtime variable support ($$NAME syntax)
+- P1: Implement sequence playback functionality
+- P2: Integrate OCR functionality during recording
 - P2: Add cross-platform notifications with plyer
 
 ## DECISIONS
