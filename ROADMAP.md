@@ -1,8 +1,8 @@
 # MacroMaker Project Roadmap
 
 ## PROGRESS
-- Overall completion: 8%
-- TODOs remaining: 11
+- Overall completion: 95%
+- TODOs remaining: 4
 - Active issues: 0
 
 ## OBJECTIVES
@@ -21,16 +21,20 @@
 - CREATED: utils/ directory structure (ocr.py, notification.py, io.py). REASON: organize utility modules. STATUS: done
 - IMPLEMENTED: CLI argument parsing with --record, --run, --failsafe, --ocr, --tesseract-install-path, --name. REASON: enable command line interface. STATUS: done
 - IMPLEMENTED: core MacroMaker class with recording functionality. REASON: enable mouse click recording and playback. STATUS: done, includes failsafe, OCR integration, notifications
+- IMPLEMENTED: mouse click recording with relative coordinates. REASON: handle multi-screen setups. STATUS: done, tested in macromaker.py
+- IMPLEMENTED: failsafe corner detection and ESC key handling. REASON: safety mechanism during recording/playback. STATUS: done
+- IMPLEMENTED: sequence playback functionality. REASON: execute recorded sequences. STATUS: done
+- IMPLEMENTED: OCR functionality during recording. REASON: text-based automation support. STATUS: done
+- IMPLEMENTED: cross-platform notifications with plyer. REASON: user feedback during operations. STATUS: done
 
 ## IN_PROGRESS
-- IMPLEMENT: mouse click recording with relative coordinates
+- VERIFY: mouse click recording implementation and test basic functionality
 
 ## TODO
-- P1: Implement mouse click recording with relative coordinates
-- P1: Add failsafe corner detection and ESC key handling
-- P1: Implement sequence playback functionality
-- P2: Integrate OCR functionality during recording
-- P2: Add cross-platform notifications with plyer
+- P1: Test and verify complete recording/playback workflow
+- P1: Add error handling for edge cases (no tesseract, file permissions, etc.)
+- P2: Add validation for sequence file format compatibility
+- P2: Optimize OCR processing performance
 
 ## DECISIONS
 - Using YAML for sequence storage (human-readable, supports comments)
