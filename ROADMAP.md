@@ -20,12 +20,12 @@
 - ADDED: VERSION constant to __main__.py. REASON: enable version tracking in CLI. STATUS: done
 - CREATED: utils/ directory structure (ocr.py, notification.py, io.py). REASON: organize utility modules. STATUS: done
 - IMPLEMENTED: CLI argument parsing with --record, --run, --failsafe, --ocr, --tesseract-install-path, --name. REASON: enable command line interface. STATUS: done
+- IMPLEMENTED: core MacroMaker class with recording functionality. REASON: enable mouse click recording and playback. STATUS: done, includes failsafe, OCR integration, notifications
 
 ## IN_PROGRESS
-- IMPLEMENT: core MacroMaker class with recording functionality
+- IMPLEMENT: mouse click recording with relative coordinates
 
 ## TODO
-- P0: Implement core MacroMaker class with recording functionality
 - P1: Implement mouse click recording with relative coordinates
 - P1: Add failsafe corner detection and ESC key handling
 - P1: Implement sequence playback functionality
