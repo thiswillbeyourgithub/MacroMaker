@@ -1,8 +1,8 @@
 # MacroMaker Project Roadmap
 
 ## PROGRESS
-- Overall completion: 0%
-- TODOs remaining: 12
+- Overall completion: 8%
+- TODOs remaining: 11
 - Active issues: 0
 
 ## OBJECTIVES
@@ -16,9 +16,10 @@
 
 ## COMPLETED
 - ADDED: setup.py with all dependencies. REASON: enable package installation. STATUS: done
+- ADDED: bumpver.toml for version management. REASON: enable automated version bumping. STATUS: done
 
 ## IN_PROGRESS
-- CREATE: bumpver.toml for version management
+- ADD: VERSION constant to __main__.py
 
 ## TODO
 - P0: Create basic package structure (__init__.py, __main__.py, macromaker.py)
