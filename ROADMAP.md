@@ -1,0 +1,40 @@
+# MacroMaker Project Roadmap
+
+## PROGRESS
+- Overall completion: 0%
+- TODOs remaining: 12
+- Active issues: 0
+
+## OBJECTIVES
+- Create cross-platform Python package for recording and replaying mouse automation
+- Support CLI interface with --record and --run commands
+- Store sequences in YAML with relative coordinates and timing
+- Add OCR capability to find text locations near clicks
+- Support runtime variables ($$NAME syntax)
+- Cross-platform notifications during recording/playback
+- Failsafe corner detection and ESC key interrupt
+
+## COMPLETED
+(none yet)
+
+## IN_PROGRESS
+- SETUP: Create initial ROADMAP.md structure
+
+## TODO
+- P0: Create basic package structure (__init__.py, __main__.py, macromaker.py)
+- P0: Add setup.py with dependencies (pynput, pyautogui, plyer, pyyaml, pytesseract)
+- P0: Create bumpver.toml with version 0.0.1
+- P0: Add VERSION constant to __main__.py
+- P0: Create utils/ directory structure (ocr.py, notification.py, io.py)
+- P1: Implement basic CLI argument parsing (--record, --run, --failsafe)
+- P1: Implement mouse click recording with relative coordinates
+- P1: Implement YAML file I/O for sequences
+- P1: Add failsafe corner detection and ESC key handling
+- P2: Implement OCR functionality with tesseract
+- P2: Add runtime variable support ($$NAME syntax)
+- P2: Add cross-platform notifications with plyer
+
+## DECISIONS
+- Using YAML for sequence storage (human-readable, supports comments)
+- Relative coordinates to handle multi-screen setups
+- Separate utils modules for clean architecture
