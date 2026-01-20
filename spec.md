@@ -24,3 +24,5 @@ to detect I am done recording wait for the mouse cursor to go to a corner or pre
 then add the ability to pass arguments at runtime like "--name=patrick" so then in the yaml I can specify "$$NAME" as a runtime variable, and in the case when doing `--run get_patient_date.yaml --name=patrick` it will know to use the arg value to get the name of which patient to click on at a specific step.
 
 I want to use plyer to create a simple cross platform notification  to indicate the curent and next step (like `waiting 3s then looking for the word 'Patient'` etc). Both during the recording and the running of macros.
+
+From a hierarchy perspective, structure the files so that there is a /utils dir inside MacroMaker that contains ocr.py where the ocring is done, a notification.py to handle the notificaitons, a io.py that handles the yaml reading and writing and that's it.
