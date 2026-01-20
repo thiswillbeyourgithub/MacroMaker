@@ -15,14 +15,13 @@
 - Failsafe corner detection and ESC key interrupt
 
 ## COMPLETED
-(none yet)
+- ADDED: setup.py with all dependencies. REASON: enable package installation. STATUS: done
 
 ## IN_PROGRESS
-- SETUP: Create initial ROADMAP.md structure
+- CREATE: bumpver.toml for version management
 
 ## TODO
 - P0: Create basic package structure (__init__.py, __main__.py, macromaker.py)
-- P0: Add setup.py with dependencies (pynput, pyautogui, plyer, pyyaml, pytesseract)
 - P0: Create bumpver.toml with version 0.0.1
 - P0: Add VERSION constant to __main__.py
 - P0: Create utils/ directory structure (ocr.py, notification.py, io.py)
