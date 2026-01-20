@@ -2,7 +2,7 @@
 
 ## PROGRESS
 - Overall completion: 95%
-- TODOs remaining: 4
+- TODOs remaining: 3
 - Active issues: 0
 
 ## OBJECTIVES
@@ -29,10 +29,9 @@
 - FIXED: missing __version__ import in _save_sequence method. REASON: prevent import error during sequence saving. STATUS: done
 
 ## IN_PROGRESS
-- TEST: complete recording/playback workflow verification
+- P1: Add error handling for edge cases (no tesseract, file permissions, etc.)
 
 ## TODO
-- P1: Add error handling for edge cases (no tesseract, file permissions, etc.)
 - P2: Add validation for sequence file format compatibility
 - P2: Optimize OCR processing performance
 
