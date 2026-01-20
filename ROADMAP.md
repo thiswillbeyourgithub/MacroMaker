@@ -29,11 +29,9 @@
 - FIXED: missing __version__ import in _save_sequence method. REASON: prevent import error during sequence saving. STATUS: done
 
 ## IN_PROGRESS
-- TEST: basic recording workflow to verify mouse click capture and timing
+- TEST: complete recording/playback workflow verification
 
 ## TODO
-- P1: Test and verify complete recording/playback workflow
-- P1: Test and verify complete recording/playback workflow  
 - P1: Add error handling for edge cases (no tesseract, file permissions, etc.)
 - P2: Add validation for sequence file format compatibility
 - P2: Optimize OCR processing performance
