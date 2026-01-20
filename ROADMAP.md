@@ -28,10 +28,11 @@
 - IMPLEMENTED: cross-platform notifications with plyer. REASON: user feedback during operations. STATUS: done
 
 ## IN_PROGRESS
-- VERIFY: mouse click recording implementation and test basic functionality
+- TEST: basic recording workflow to verify mouse click capture and timing
 
 ## TODO
-- P1: Test and verify complete recording/playback workflow
+- P1: Fix missing __version__ import in macromaker.py _save_sequence method
+- P1: Test and verify complete recording/playback workflow  
 - P1: Add error handling for edge cases (no tesseract, file permissions, etc.)
 - P2: Add validation for sequence file format compatibility
 - P2: Optimize OCR processing performance
