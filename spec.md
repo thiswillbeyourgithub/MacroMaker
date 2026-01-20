@@ -15,3 +15,12 @@ macromaker --run some_file.yaml will start to execute the sequence
 use --failsafe (true by default) to interrupt recording or running if going to the screen corners
 
 careful to make it work even if there are multiple screens connected
+
+then add an --ocr arg to the record command that will run tesseract on the screen and find the location of text that is closest to where I clicked. For that I believe you have to take a screenshot without the cursor, then when I am done recording you start ocring all the images and get the text location to then finally write the yaml file. This way it does not interrupt the recording process
+
+to detect I am done recording wait for the mouse cursor to go to a corner or press the escape keyboard button.
+
+
+then add the ability to pass arguments at runtime like "--name=patrick" so then in the yaml I can specify "$$NAME" as a runtime variable, and in the case when doing `--run get_patient_date.yaml --name=patrick` it will know to use the arg value to get the name of which patient to click on at a specific step.
+
+I want to use plyer to create a simple cross platform notification  to indicate the curent and next step (like `waiting 3s then looking for the word 'Patient'` etc). Both during the recording and the running of macros.
