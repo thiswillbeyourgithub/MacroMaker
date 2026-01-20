@@ -183,7 +183,8 @@ class MacroMaker:
     
     def _save_sequence(self) -> str:
         """Save recorded sequence to YAML file."""
-        from .__main__ import VERSION
+        from . import __version__
+        VERSION = __version__
         
         # Generate filename with timestamp
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
