@@ -2,7 +2,7 @@ import argparse
 import sys
 from typing import Optional
 
-VERSION: str = "0.0.1"
+VERSION: str = "0.0.2"
 
 
 def main():
