@@ -1,6 +1,6 @@
 from setuptools import setup, find_packages
 
-with open("MacroMaker/__init__.py", "r") as f:
+with open("macromaker/__init__.py", "r") as f:
     for line in f:
         if line.startswith("__version__"):
             version = line.split("=")[1].strip().strip('"')
@@ -23,7 +23,7 @@ setup(
     ],
     entry_points={
         "console_scripts": [
-            "macromaker=MacroMaker.__main__:main",
+            "macromaker=macromaker.__main__:main",
         ],
     },
     python_requires=">=3.7",

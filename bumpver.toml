@@ -7,9 +7,9 @@ tag = true
 push = false
 
 [tool.bumpver.file_patterns]
-"MacroMaker/__init__.py" = [
+"macromaker/__init__.py" = [
     '__version__ = "{version}"',
 ]
-"MacroMaker/__main__.py" = [
+"macromaker/__main__.py" = [
     'VERSION: str = "{version}"',
 ]

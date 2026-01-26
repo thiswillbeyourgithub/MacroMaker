@@ -22,20 +22,52 @@ MacroMaker is a Python package for recording and replaying mouse automation sequ
 - ⚠️ API may change without notice
 - ⚠️ Documentation incomplete
 
-## Installation (for testing only)
+## Installation
+
+### From source (for testing only)
 
 ```bash
 pip install -e .
 ```
 
-## Basic Usage
+### Using uv (no clone required)
+
+You can run MacroMaker directly from the GitHub repository without cloning using [uv](https://docs.astral.sh/uv/):
 
 ```bash
-# Record a sequence
+# Run directly with uvx
+uvx --from git+https://github.com/thiswillbeyourgithub/MacroMaker.git macromaker --help
+
+# Or install globally with uv
+uv tool install git+https://github.com/thiswillbeyourgithub/MacroMaker.git
+macromaker --help
+```
+
+## Usage
+
+MacroMaker can be launched in several ways:
+
+```bash
+# Using the CLI command (after installation)
+macromaker --record --ocr
+macromaker --run sequence_20240120_143022.yaml
+
+# Using python -m
+python -m macromaker --record --ocr
+python -m macromaker --run sequence_20240120_143022.yaml
+```
+
+### Examples
+
+```bash
+# Record a sequence with OCR
 macromaker --record --ocr
 
 # Replay a sequence
 macromaker --run sequence_20240120_143022.yaml
+
+# Replay with variable substitution
+macromaker --run sequence.yaml --name "John Doe"
 ```
 
 ## Known Limitations
