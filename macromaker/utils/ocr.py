@@ -2,8 +2,8 @@
 OCR functionality using tesseract to find text locations on screen.
 
 This module provides OCR capabilities for MacroMaker, allowing it to identify
-text near click locations. This enables more meaningful sequence documentation
-and potential text-based click targeting in the future.
+text near click locations. This enables both meaningful sequence documentation
+and OCR-based click targeting during playback.
 
 Design decisions:
 - Uses pytesseract as a wrapper around Tesseract OCR
@@ -11,14 +11,47 @@ Design decisions:
   accuracy vs. false positives
 - Graceful degradation: if tesseract is unavailable, the handler raises
   an exception at init time so the caller can handle it
+- find_closest_text() returns rich result with bbox info to enable
+  computing click offset from text center for playback targeting
+- find_text_location_fuzzy() provides fallback matching using rapidfuzz
+  when exact text doesn't match (handles minor text changes)
 """
 
 import os
-from typing import Optional, Tuple
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
 
 import pytesseract
 from loguru import logger
 from PIL import Image
+from rapidfuzz import fuzz
+
+
+@dataclass
+class TextMatch:
+    """
+    Result from OCR text search containing text and bounding box info.
+
+    This dataclass holds the complete information about a detected text match,
+    including the text string and its bounding box center coordinates. The center
+    coordinates enable computing click offsets for precise targeting during playback.
+
+    Attributes
+    ----------
+    text : str
+        The detected text string.
+    center_x : int
+        X coordinate of the bounding box center.
+    center_y : int
+        Y coordinate of the bounding box center.
+    confidence : float
+        OCR confidence score (0-100) for this match.
+    """
+
+    text: str
+    center_x: int
+    center_y: int
+    confidence: float
 
 
 class OCRHandler:
@@ -134,13 +167,18 @@ class OCRHandler:
         click_x: int,
         click_y: int,
         search_radius: Optional[int] = None,
-    ) -> Optional[str]:
+    ) -> Optional[TextMatch]:
         """
         Find the line of text closest to a click location.
 
         Searches for all text in a wide rectangle around the click point,
-        groups words by line (similar Y coordinates), and returns the full
-        line of text that the click is on or closest to.
+        groups words by line (similar Y coordinates), and returns a TextMatch
+        containing the full line of text and its bounding box center coordinates.
+
+        The bounding box center is computed as the horizontal center of the entire
+        line (leftmost to rightmost word) and the average vertical center of all
+        words in the line. This enables computing precise click offsets for
+        playback targeting.
 
         Parameters
         ----------
@@ -156,8 +194,8 @@ class OCRHandler:
 
         Returns
         -------
-        Optional[str]
-            Full line of text closest to click, None otherwise.
+        Optional[TextMatch]
+            TextMatch with text and bbox center coordinates if found, None otherwise.
 
         Raises
         ------
@@ -172,6 +210,7 @@ class OCRHandler:
         )
 
         # Collect all words within the search rectangle
+        # Store additional bbox info for computing line center
         words_in_area = []
         line_height_tolerance = 20  # pixels tolerance for same-line grouping
 
@@ -179,11 +218,12 @@ class OCRHandler:
             confidence = data["conf"][i]
             if text.strip() and confidence > self.confidence_threshold:
                 word_left = data["left"][i]
-                word_right = word_left + data["width"][i]
+                word_width = data["width"][i]
+                word_right = word_left + word_width
                 word_top = data["top"][i]
-                word_bottom = word_top + data["height"][i]
-                word_center_x = word_left + data["width"][i] // 2
-                word_center_y = word_top + data["height"][i] // 2
+                word_height = data["height"][i]
+                word_center_x = word_left + word_width // 2
+                word_center_y = word_top + word_height // 2
 
                 # Check if word is within the search rectangle
                 if (
@@ -194,8 +234,10 @@ class OCRHandler:
                         {
                             "text": text.strip(),
                             "left": word_left,
+                            "right": word_right,
                             "center_y": word_center_y,
                             "top": word_top,
+                            "confidence": confidence,
                         }
                     )
 
@@ -234,9 +276,211 @@ class OCRHandler:
             # Sort words left-to-right and join
             closest_line.sort(key=lambda w: w["left"])
             line_text = " ".join(w["text"] for w in closest_line)
+
+            # Compute bounding box center of the entire line
+            # Horizontal: center of leftmost-to-rightmost span
+            # Vertical: average center Y of all words
+            line_left = min(w["left"] for w in closest_line)
+            line_right = max(w["right"] for w in closest_line)
+            line_center_x = (line_left + line_right) // 2
+            line_center_y = int(sum(w["center_y"] for w in closest_line) / len(closest_line))
+            avg_confidence = sum(w["confidence"] for w in closest_line) / len(closest_line)
+
             logger.debug(
-                f"Found line text '{line_text}' at Y distance {min_y_distance:.1f}px"
+                f"Found line text '{line_text}' at center ({line_center_x}, {line_center_y}), "
+                f"Y distance {min_y_distance:.1f}px, avg confidence {avg_confidence:.1f}"
             )
-            return line_text
+            return TextMatch(
+                text=line_text,
+                center_x=line_center_x,
+                center_y=line_center_y,
+                confidence=avg_confidence,
+            )
 
         return None
+
+    def _extract_all_lines(
+        self, screenshot: Image.Image
+    ) -> List[TextMatch]:
+        """
+        Extract all text lines from a screenshot with their bounding box info.
+
+        This helper method performs OCR on the entire screenshot and groups
+        words into lines, returning TextMatch objects for each line. This is
+        used by find_text_location_fuzzy() to get all candidate lines for
+        fuzzy matching.
+
+        Parameters
+        ----------
+        screenshot : Image.Image
+            PIL Image of the screen to search.
+
+        Returns
+        -------
+        List[TextMatch]
+            List of TextMatch objects, one per detected text line.
+        """
+        data = pytesseract.image_to_data(
+            screenshot, output_type=pytesseract.Output.DICT
+        )
+
+        # Collect all words meeting confidence threshold
+        all_words = []
+        line_height_tolerance = 20  # pixels tolerance for same-line grouping
+
+        for i, text in enumerate(data["text"]):
+            confidence = data["conf"][i]
+            if text.strip() and confidence > self.confidence_threshold:
+                word_left = data["left"][i]
+                word_width = data["width"][i]
+                word_right = word_left + word_width
+                word_top = data["top"][i]
+                word_height = data["height"][i]
+                word_center_y = word_top + word_height // 2
+
+                all_words.append(
+                    {
+                        "text": text.strip(),
+                        "left": word_left,
+                        "right": word_right,
+                        "center_y": word_center_y,
+                        "confidence": confidence,
+                    }
+                )
+
+        if not all_words:
+            return []
+
+        # Group words by line (similar Y coordinate)
+        all_words.sort(key=lambda w: (w["center_y"], w["left"]))
+        lines = []
+        current_line = [all_words[0]]
+        current_line_y = all_words[0]["center_y"]
+
+        for word in all_words[1:]:
+            if abs(word["center_y"] - current_line_y) <= line_height_tolerance:
+                current_line.append(word)
+            else:
+                lines.append(current_line)
+                current_line = [word]
+                current_line_y = word["center_y"]
+        lines.append(current_line)
+
+        # Convert each line to a TextMatch
+        results = []
+        for line in lines:
+            line.sort(key=lambda w: w["left"])
+            line_text = " ".join(w["text"] for w in line)
+            line_left = min(w["left"] for w in line)
+            line_right = max(w["right"] for w in line)
+            line_center_x = (line_left + line_right) // 2
+            line_center_y = int(sum(w["center_y"] for w in line) / len(line))
+            avg_confidence = sum(w["confidence"] for w in line) / len(line)
+
+            results.append(
+                TextMatch(
+                    text=line_text,
+                    center_x=line_center_x,
+                    center_y=line_center_y,
+                    confidence=avg_confidence,
+                )
+            )
+
+        return results
+
+    def find_text_location_fuzzy(
+        self,
+        screenshot: Image.Image,
+        target_text: str,
+        fuzzy_threshold: float = 0.8,
+        fallback_x: Optional[int] = None,
+        fallback_y: Optional[int] = None,
+    ) -> Optional[TextMatch]:
+        """
+        Find text using fuzzy matching, with optional proximity prioritization.
+
+        Extracts all text from the screenshot using OCR, then uses rapidfuzz
+        to find the best fuzzy match above the threshold. When multiple matches
+        have similar scores, matches closer to the fallback coordinates are
+        preferred.
+
+        This method is used during playback when exact OCR text matching fails,
+        providing resilience against minor text changes (typos, dynamic content,
+        slight UI modifications).
+
+        Parameters
+        ----------
+        screenshot : Image.Image
+            PIL Image of the screen to search.
+        target_text : str
+            Text to search for (fuzzy matched).
+        fuzzy_threshold : float
+            Minimum similarity ratio (0.0-1.0) for accepting a match.
+            Default: 0.8 (80% similarity).
+        fallback_x : Optional[int]
+            X coordinate to prefer for proximity when scores are similar.
+            If None, proximity is not considered.
+        fallback_y : Optional[int]
+            Y coordinate to prefer for proximity when scores are similar.
+            If None, proximity is not considered.
+
+        Returns
+        -------
+        Optional[TextMatch]
+            TextMatch with best fuzzy match if found above threshold, None otherwise.
+        """
+        all_lines = self._extract_all_lines(screenshot=screenshot)
+        if not all_lines:
+            logger.debug("No text found in screenshot for fuzzy matching")
+            return None
+
+        # Score each line using rapidfuzz token_set_ratio
+        # (handles word order differences and partial matches well)
+        scored_lines = []
+        for line in all_lines:
+            # token_set_ratio returns 0-100, normalize to 0.0-1.0
+            score = fuzz.token_set_ratio(target_text.lower(), line.text.lower()) / 100.0
+            if score >= fuzzy_threshold:
+                scored_lines.append((line, score))
+
+        if not scored_lines:
+            logger.debug(
+                f"No fuzzy matches found above threshold {fuzzy_threshold:.1%} "
+                f"for '{target_text}'"
+            )
+            return None
+
+        # Sort by score descending
+        scored_lines.sort(key=lambda x: x[1], reverse=True)
+        best_score = scored_lines[0][1]
+
+        # If we have fallback coordinates and multiple good matches,
+        # prefer matches closer to the fallback position
+        # (within 5% of best score is considered "similar")
+        if fallback_x is not None and fallback_y is not None:
+            similar_matches = [
+                (line, score) for line, score in scored_lines
+                if score >= best_score - 0.05
+            ]
+            if len(similar_matches) > 1:
+                # Sort by distance to fallback coordinates
+                def distance_to_fallback(item):
+                    line, _ = item
+                    dx = line.center_x - fallback_x
+                    dy = line.center_y - fallback_y
+                    return (dx * dx + dy * dy) ** 0.5
+
+                similar_matches.sort(key=distance_to_fallback)
+                best_match, best_score = similar_matches[0]
+                logger.debug(
+                    f"Fuzzy match: selected '{best_match.text}' (score {best_score:.1%}) "
+                    f"based on proximity to ({fallback_x}, {fallback_y})"
+                )
+                return best_match
+
+        best_match, best_score = scored_lines[0]
+        logger.debug(
+            f"Fuzzy match: found '{best_match.text}' with score {best_score:.1%} "
+            f"at ({best_match.center_x}, {best_match.center_y})"
+        )
+        return best_match
