@@ -22,6 +22,7 @@ setup(
         "pillow>=8.0.0",  # Required for screenshot handling
         "click>=8.0.0",  # CLI framework
         "loguru>=0.6.0",  # Logging
+        "rapidfuzz>=3.0.0",  # Fuzzy text matching for OCR fallback
     ],
     entry_points={
         "console_scripts": [
