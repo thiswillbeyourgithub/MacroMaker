@@ -391,20 +391,21 @@ class MacroMaker:
             )
 
             if text_match:
-                # Store text and its bounding box center
+                # Store text and its bounding box center (word-level, not line center)
                 click["ocr_text"] = text_match.text
+                click["ocr_word"] = text_match.word  # Specific word clicked
                 click["text_center_x"] = text_match.center_x
                 click["text_center_y"] = text_match.center_y
 
-                # Compute offset from text center to actual click position
-                # This allows reproducing the exact click position relative to text
+                # Compute offset from word center to actual click position
+                # Using word center (not line center) keeps offsets small and precise
                 offset_x = click_x - text_match.center_x
                 offset_y = click_y - text_match.center_y
                 click["offset_from_text"] = [offset_x, offset_y]
 
                 logger.debug(
-                    f"Click {click_index + 1}: Found text '{text_match.text}' "
-                    f"at ({text_match.center_x}, {text_match.center_y}), "
+                    f"Click {click_index + 1}: Found text '{text_match.text}', "
+                    f"word '{text_match.word}' at ({text_match.center_x}, {text_match.center_y}), "
                     f"offset [{offset_x}, {offset_y}]"
                 )
             else:
@@ -470,6 +471,7 @@ class MacroMaker:
 
         # Check if this click has OCR targeting data
         ocr_text = click.get("ocr_text")
+        ocr_word = click.get("ocr_word")  # Specific word for precise targeting
         offset_from_text = click.get("offset_from_text")
 
         # If no OCR data or no OCR handler, use relative coordinates
@@ -477,7 +479,10 @@ class MacroMaker:
             return fallback_x, fallback_y, "relative"
 
         # Log what we're searching for BEFORE the search
-        logger.debug(f"OCR targeting: searching for text '{ocr_text}'...")
+        if ocr_word:
+            logger.debug(f"OCR targeting: searching for word '{ocr_word}' in text '{ocr_text}'...")
+        else:
+            logger.debug(f"OCR targeting: searching for text '{ocr_text}'...")
 
         # Take screenshot for OCR matching
         screenshot = pyautogui.screenshot()
@@ -487,6 +492,7 @@ class MacroMaker:
         text_match = self.ocr_handler.find_text_location(
             screenshot=screenshot,
             target_text=ocr_text,
+            target_word=ocr_word,
         )
 
         if text_match:
@@ -511,6 +517,7 @@ class MacroMaker:
             fuzzy_threshold=self.config.fuzzy_match_threshold,
             fallback_x=click.get("text_center_x", fallback_x),
             fallback_y=click.get("text_center_y", fallback_y),
+            target_word=ocr_word,
         )
 
         if fuzzy_match:
