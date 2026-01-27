@@ -10,6 +10,4 @@ push = false
 "macromaker/__init__.py" = [
     '__version__ = "{version}"',
 ]
-"macromaker/__main__.py" = [
-    'VERSION: str = "{version}"',
-]
+# Note: __main__.py now imports __version__ from __init__.py, so no pattern needed

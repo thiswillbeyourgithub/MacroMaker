@@ -20,6 +20,8 @@ setup(
         "pyyaml>=6.0.0",
         "pytesseract>=0.3.0",
         "pillow>=8.0.0",  # Required for screenshot handling
+        "click>=8.0.0",  # CLI framework
+        "loguru>=0.6.0",  # Logging
     ],
     entry_points={
         "console_scripts": [
