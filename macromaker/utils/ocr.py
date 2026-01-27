@@ -121,8 +121,13 @@ class OCRHandler:
         """
         Find the location of text in a screenshot.
 
-        Searches for the target text in the screenshot using OCR and returns
-        the center coordinates of the first match with sufficient confidence.
+        Searches for the target text in the screenshot using OCR. Since OCR text
+        is stored as grouped lines (from find_closest_text), this method also
+        searches through grouped lines rather than individual words to ensure
+        multi-word text like "Submit Button" can be found.
+
+        The search is case-insensitive and uses substring matching, so
+        target_text="Submit" will match a line containing "Submit Button".
 
         Parameters
         ----------
@@ -137,25 +142,26 @@ class OCRHandler:
             Tuple of (x, y) center coordinates if found, None otherwise.
         """
         try:
-            # Get text data with bounding boxes
-            data = pytesseract.image_to_data(
-                screenshot, output_type=pytesseract.Output.DICT
-            )
+            # Extract all lines from the screenshot - this matches how text
+            # is stored during recording (via find_closest_text which groups words)
+            all_lines = self._extract_all_lines(screenshot=screenshot)
 
-            # Find matching text
-            for i, text in enumerate(data["text"]):
-                confidence = data["conf"][i]
-                if (
-                    target_text.lower() in text.lower()
-                    and confidence > self.confidence_threshold
-                ):
-                    x = data["left"][i] + data["width"][i] // 2
-                    y = data["top"][i] + data["height"][i] // 2
+            if not all_lines:
+                logger.debug("No text found in screenshot")
+                return None
+
+            # Search for exact substring match (case-insensitive)
+            target_lower = target_text.lower()
+            for line in all_lines:
+                if target_lower in line.text.lower():
                     logger.debug(
-                        f"Found '{target_text}' at ({x}, {y}) with confidence {confidence}"
+                        f"Found '{target_text}' in line '{line.text}' "
+                        f"at ({line.center_x}, {line.center_y}) "
+                        f"with confidence {line.confidence:.1f}"
                     )
-                    return (x, y)
+                    return (line.center_x, line.center_y)
 
+            logger.debug(f"No exact match found for '{target_text}'")
             return None
         except Exception as e:
             logger.error(f"OCR error during text location search: {e}")
