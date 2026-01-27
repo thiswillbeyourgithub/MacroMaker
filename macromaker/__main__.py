@@ -52,6 +52,7 @@ def build_config(
     ocr_search_radius: int,
     notification_timeout: int,
     tesseract_path: Optional[str],
+    fuzzy_threshold: float,
 ) -> Config:
     """
     Build a Config object from CLI options.
@@ -72,6 +73,8 @@ def build_config(
         Duration for desktop notifications in seconds.
     tesseract_path : Optional[str]
         Custom path to tesseract executable.
+    fuzzy_threshold : float
+        Similarity threshold (0.0-1.0) for fuzzy text matching.
 
     Returns
     -------
@@ -86,6 +89,7 @@ def build_config(
         ocr_search_radius=ocr_search_radius,
         notification_timeout=notification_timeout,
         tesseract_path=tesseract_path,
+        fuzzy_match_threshold=fuzzy_threshold,
     )
 
 
@@ -114,7 +118,7 @@ common_options = [
     click.option(
         "--ocr-confidence",
         type=int,
-        default=30,
+        default=70,
         show_default=True,
         help="Minimum OCR confidence threshold (0-100).",
     ),
@@ -137,6 +141,13 @@ common_options = [
         type=click.Path(exists=True),
         default=None,
         help="Custom path to tesseract executable.",
+    ),
+    click.option(
+        "--fuzzy-threshold",
+        type=float,
+        default=0.8,
+        show_default=True,
+        help="Similarity threshold (0.0-1.0) for fuzzy OCR text matching during playback.",
     ),
     click.option(
         "-v",
@@ -193,6 +204,7 @@ def record(
     ocr_search_radius: int,
     notification_timeout: int,
     tesseract_path: Optional[str],
+    fuzzy_threshold: float,
     verbose: bool,
 ) -> None:
     """
@@ -223,6 +235,7 @@ def record(
         ocr_search_radius=ocr_search_radius,
         notification_timeout=notification_timeout,
         tesseract_path=tesseract_path,
+        fuzzy_threshold=fuzzy_threshold,
     )
 
     # Import here to avoid circular imports and speed up --help
@@ -261,6 +274,7 @@ def run(
     ocr_search_radius: int,
     notification_timeout: int,
     tesseract_path: Optional[str],
+    fuzzy_threshold: float,
     verbose: bool,
 ) -> None:
     """
@@ -290,6 +304,7 @@ def run(
         ocr_search_radius=ocr_search_radius,
         notification_timeout=notification_timeout,
         tesseract_path=tesseract_path,
+        fuzzy_threshold=fuzzy_threshold,
     )
 
     # Convert tuple of tuples to dict

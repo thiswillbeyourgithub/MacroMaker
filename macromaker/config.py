@@ -38,7 +38,7 @@ class Config:
     ocr_confidence : int
         Minimum confidence threshold (0-100) for OCR text detection.
         Higher values reduce false positives but may miss valid text.
-        Default: 30.
+        Default: 70 (increased from 30 to improve targeting accuracy).
     ocr_search_radius : int
         Radius in pixels to search for text near a click location.
         Larger values find more distant text. Default: 300 pixels.
@@ -47,15 +47,20 @@ class Config:
     tesseract_path : Optional[str]
         Custom path to tesseract executable. If None, uses system PATH.
         Default: None.
+    fuzzy_match_threshold : float
+        Similarity threshold (0.0-1.0) for fuzzy text matching during playback.
+        Used when exact OCR text match fails; rapidfuzz finds best match above
+        this threshold. Higher values require closer matches. Default: 0.8 (80%).
     """
 
     failsafe: bool = True
     corner_threshold: int = 10
     pause_delay: float = 0.1
-    ocr_confidence: int = 30
+    ocr_confidence: int = 70
     ocr_search_radius: int = 300
     notification_timeout: int = 3
     tesseract_path: Optional[str] = None
+    fuzzy_match_threshold: float = 0.8
 
 
 # Default configuration instance for convenience
