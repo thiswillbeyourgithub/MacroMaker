@@ -303,11 +303,13 @@ class MacroMaker:
 
         # Process OCR if requested
         if use_ocr and self.screenshots:
-            if self.ocr_handler:
-                logger.info("Processing OCR data...")
-                self._process_ocr_data()
-            else:
-                logger.warning("OCR requested but OCR handler unavailable")
+            if not self.ocr_handler:
+                raise RuntimeError(
+                    "OCR requested with --ocr flag but OCR handler unavailable. "
+                    "Ensure tesseract is installed and accessible."
+                )
+            logger.info("Processing OCR data...")
+            self._process_ocr_data()
 
         # Save sequence
         filename = self._save_sequence()
@@ -316,29 +318,37 @@ class MacroMaker:
         return filename
 
     def _process_ocr_data(self) -> None:
-        """Process screenshots with OCR to find text near clicks."""
+        """
+        Process screenshots with OCR to find text near clicks.
+
+        Raises
+        ------
+        RuntimeError
+            If OCR handler is not available or OCR processing fails.
+        """
         if not self.ocr_handler:
-            logger.warning("OCR handler not available")
-            return
+            raise RuntimeError("OCR handler not available")
 
         for screenshot, click_index in self.screenshots:
-            try:
-                click = self.clicks[click_index]
+            click = self.clicks[click_index]
 
-                # Find closest text to click location
-                closest_text = self.ocr_handler.find_closest_text(
-                    screenshot=screenshot,
-                    click_x=click["absolute_x"],
-                    click_y=click["absolute_y"],
+            # Find closest text to click location - let exceptions propagate
+            closest_text = self.ocr_handler.find_closest_text(
+                screenshot=screenshot,
+                click_x=click["absolute_x"],
+                click_y=click["absolute_y"],
+            )
+
+            if closest_text:
+                click["ocr_text"] = closest_text
+                logger.debug(
+                    f"Click {click_index + 1}: Found text '{closest_text}' near click"
                 )
-
-                if closest_text:
-                    click["ocr_text"] = closest_text
-                    logger.debug(
-                        f"Click {click_index + 1}: Found text '{closest_text}' near click"
-                    )
-            except Exception as e:
-                logger.warning(f"OCR processing failed for click {click_index + 1}: {e}")
+            else:
+                logger.warning(
+                    f"Click {click_index + 1}: No text found near click at "
+                    f"({click['absolute_x']}, {click['absolute_y']})"
+                )
 
     def _save_sequence(self) -> str:
         """

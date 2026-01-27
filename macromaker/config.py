@@ -41,7 +41,7 @@ class Config:
         Default: 30.
     ocr_search_radius : int
         Radius in pixels to search for text near a click location.
-        Larger values find more distant text. Default: 100 pixels.
+        Larger values find more distant text. Default: 300 pixels.
     notification_timeout : int
         Duration in seconds for desktop notifications. Default: 3 seconds.
     tesseract_path : Optional[str]
@@ -53,7 +53,7 @@ class Config:
     corner_threshold: int = 10
     pause_delay: float = 0.1
     ocr_confidence: int = 30
-    ocr_search_radius: int = 100
+    ocr_search_radius: int = 300
     notification_timeout: int = 3
     tesseract_path: Optional[str] = None
 

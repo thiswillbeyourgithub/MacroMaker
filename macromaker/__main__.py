@@ -121,7 +121,7 @@ common_options = [
     click.option(
         "--ocr-search-radius",
         type=int,
-        default=100,
+        default=300,
         show_default=True,
         help="Radius in pixels to search for text near click locations.",
     ),

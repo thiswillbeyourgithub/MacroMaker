@@ -136,10 +136,11 @@ class OCRHandler:
         search_radius: Optional[int] = None,
     ) -> Optional[str]:
         """
-        Find the closest text to a click location.
+        Find the line of text closest to a click location.
 
-        Searches for all text in the screenshot and returns the text
-        closest to the specified coordinates, within the search radius.
+        Searches for all text in a wide rectangle around the click point,
+        groups words by line (similar Y coordinates), and returns the full
+        line of text that the click is on or closest to.
 
         Parameters
         ----------
@@ -156,39 +157,86 @@ class OCRHandler:
         Returns
         -------
         Optional[str]
-            Closest text string if found within radius, None otherwise.
+            Full line of text closest to click, None otherwise.
+
+        Raises
+        ------
+        RuntimeError
+            If OCR processing fails.
         """
         if search_radius is None:
             search_radius = self.search_radius
 
-        try:
-            data = pytesseract.image_to_data(
-                screenshot, output_type=pytesseract.Output.DICT
-            )
+        data = pytesseract.image_to_data(
+            screenshot, output_type=pytesseract.Output.DICT
+        )
 
-            closest_text = None
-            min_distance = float("inf")
+        # Collect all words within the search rectangle
+        words_in_area = []
+        line_height_tolerance = 20  # pixels tolerance for same-line grouping
 
-            for i, text in enumerate(data["text"]):
-                confidence = data["conf"][i]
-                if text.strip() and confidence > self.confidence_threshold:
-                    # Calculate center of text bounding box
-                    text_x = data["left"][i] + data["width"][i] // 2
-                    text_y = data["top"][i] + data["height"][i] // 2
+        for i, text in enumerate(data["text"]):
+            confidence = data["conf"][i]
+            if text.strip() and confidence > self.confidence_threshold:
+                word_left = data["left"][i]
+                word_right = word_left + data["width"][i]
+                word_top = data["top"][i]
+                word_bottom = word_top + data["height"][i]
+                word_center_x = word_left + data["width"][i] // 2
+                word_center_y = word_top + data["height"][i] // 2
 
-                    # Euclidean distance to click location
-                    distance = ((text_x - click_x) ** 2 + (text_y - click_y) ** 2) ** 0.5
+                # Check if word is within the search rectangle
+                if (
+                    abs(word_center_x - click_x) <= search_radius
+                    and abs(word_center_y - click_y) <= search_radius
+                ):
+                    words_in_area.append(
+                        {
+                            "text": text.strip(),
+                            "left": word_left,
+                            "center_y": word_center_y,
+                            "top": word_top,
+                        }
+                    )
 
-                    if distance <= search_radius and distance < min_distance:
-                        min_distance = distance
-                        closest_text = text.strip()
-
-            if closest_text:
-                logger.debug(
-                    f"Found closest text '{closest_text}' at distance {min_distance:.1f}px"
-                )
-
-            return closest_text
-        except Exception as e:
-            logger.error(f"OCR error during closest text search: {e}")
+        if not words_in_area:
+            logger.debug(f"No text found within {search_radius}px of click")
             return None
+
+        # Group words by line (similar Y coordinate)
+        lines = []
+        words_in_area.sort(key=lambda w: (w["center_y"], w["left"]))
+
+        current_line = [words_in_area[0]]
+        current_line_y = words_in_area[0]["center_y"]
+
+        for word in words_in_area[1:]:
+            if abs(word["center_y"] - current_line_y) <= line_height_tolerance:
+                current_line.append(word)
+            else:
+                lines.append(current_line)
+                current_line = [word]
+                current_line_y = word["center_y"]
+        lines.append(current_line)
+
+        # Find the line closest to the click Y coordinate
+        closest_line = None
+        min_y_distance = float("inf")
+
+        for line in lines:
+            line_y = sum(w["center_y"] for w in line) / len(line)
+            y_distance = abs(line_y - click_y)
+            if y_distance < min_y_distance:
+                min_y_distance = y_distance
+                closest_line = line
+
+        if closest_line:
+            # Sort words left-to-right and join
+            closest_line.sort(key=lambda w: w["left"])
+            line_text = " ".join(w["text"] for w in closest_line)
+            logger.debug(
+                f"Found line text '{line_text}' at Y distance {min_y_distance:.1f}px"
+            )
+            return line_text
+
+        return None
