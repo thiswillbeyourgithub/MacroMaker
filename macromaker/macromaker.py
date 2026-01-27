@@ -400,6 +400,89 @@ class MacroMaker:
 
         return filename
 
+    def _resolve_click_coordinates(
+        self, click: Dict[str, Any]
+    ) -> tuple[int, int, str]:
+        """
+        Resolve click coordinates using OCR targeting with fallback to relative coords.
+
+        For clicks with OCR data (ocr_text + offset_from_text), attempts to:
+        1. Find exact OCR text match on current screen
+        2. If not found, try fuzzy matching with rapidfuzz
+        3. If still not found, fall back to relative coordinates
+
+        For clicks without OCR data, uses relative coordinates directly.
+
+        Parameters
+        ----------
+        click : Dict[str, Any]
+            Click data dict with coordinates, optional ocr_text, offset_from_text, etc.
+
+        Returns
+        -------
+        tuple[int, int, str]
+            (x, y, method) where method describes how coords were resolved:
+            "ocr_exact", "ocr_fuzzy", or "relative"
+        """
+        # Calculate fallback coordinates from relative position
+        fallback_x = int(click["relative_x"] * self.screen_size[0])
+        fallback_y = int(click["relative_y"] * self.screen_size[1])
+
+        # Check if this click has OCR targeting data
+        ocr_text = click.get("ocr_text")
+        offset_from_text = click.get("offset_from_text")
+
+        # If no OCR data or no OCR handler, use relative coordinates
+        if not ocr_text or not offset_from_text or not self.ocr_handler:
+            return fallback_x, fallback_y, "relative"
+
+        # Take screenshot for OCR matching
+        screenshot = pyautogui.screenshot()
+
+        # Try exact OCR match first
+        text_match = self.ocr_handler.find_text_location(
+            screenshot=screenshot,
+            target_text=ocr_text,
+        )
+
+        if text_match:
+            # Apply offset from text center
+            target_x = text_match[0] + offset_from_text[0]
+            target_y = text_match[1] + offset_from_text[1]
+            logger.debug(
+                f"OCR exact match: '{ocr_text}' found at {text_match}, "
+                f"applying offset {offset_from_text} -> ({target_x}, {target_y})"
+            )
+            return target_x, target_y, "ocr_exact"
+
+        # Try fuzzy matching as fallback
+        # Use original recorded position as proximity hint
+        fuzzy_match = self.ocr_handler.find_text_location_fuzzy(
+            screenshot=screenshot,
+            target_text=ocr_text,
+            fuzzy_threshold=self.config.fuzzy_match_threshold,
+            fallback_x=click.get("text_center_x", fallback_x),
+            fallback_y=click.get("text_center_y", fallback_y),
+        )
+
+        if fuzzy_match:
+            # Apply offset from text center
+            target_x = fuzzy_match.center_x + offset_from_text[0]
+            target_y = fuzzy_match.center_y + offset_from_text[1]
+            logger.debug(
+                f"OCR fuzzy match: '{fuzzy_match.text}' for target '{ocr_text}' "
+                f"at ({fuzzy_match.center_x}, {fuzzy_match.center_y}), "
+                f"applying offset {offset_from_text} -> ({target_x}, {target_y})"
+            )
+            return target_x, target_y, "ocr_fuzzy"
+
+        # Fall back to relative coordinates
+        logger.debug(
+            f"OCR targeting failed for '{ocr_text}', using relative coords "
+            f"({fallback_x}, {fallback_y})"
+        )
+        return fallback_x, fallback_y, "relative"
+
     def run(
         self, filename: str, variables: Optional[Dict[str, str]] = None
     ) -> None:
@@ -407,9 +490,9 @@ class MacroMaker:
         Run a sequence from a YAML file.
 
         Loads a previously recorded sequence and replays it with proper timing.
-        Coordinates are translated from relative to absolute based on the
-        current screen size, allowing sequences to work across different
-        screen configurations.
+        For clicks with OCR data, attempts to locate UI elements by text on the
+        current screen, falling back to relative coordinates if not found.
+        This allows sequences to work even when UI elements have moved.
 
         Parameters
         ----------
@@ -474,14 +557,13 @@ class MacroMaker:
                 logger.debug(f"Waiting {wait_time:.2f}s...")
                 time.sleep(wait_time)
 
-            # Calculate absolute coordinates from relative
-            abs_x = int(click["relative_x"] * self.screen_size[0])
-            abs_y = int(click["relative_y"] * self.screen_size[1])
+            # Resolve click coordinates using OCR targeting or relative coords
+            abs_x, abs_y, resolution_method = self._resolve_click_coordinates(click=click)
 
             # Prepare action description
             action_desc = f"Click at ({abs_x}, {abs_y})"
             if "ocr_text" in click:
-                action_desc += f" near '{click['ocr_text']}'"
+                action_desc += f" near '{click['ocr_text']}' ({resolution_method})"
 
             # Show step notification
             if self.notification_handler:
