@@ -29,6 +29,12 @@ from .utils.io import SequenceIO
 from .utils.notification import NotificationHandler
 from .utils.ocr import OCRHandler
 
+# Double-click detection constants
+# Two left clicks within this time window are considered a double-click
+DOUBLE_CLICK_TIME_THRESHOLD: float = 0.5  # seconds
+# Maximum movement between clicks to be considered a double-click
+DOUBLE_CLICK_DISTANCE_THRESHOLD: int = 5  # pixels
+
 
 class MacroMaker:
     """
@@ -87,7 +93,7 @@ class MacroMaker:
         self.recording = False
         self.clicks: List[Dict[str, Any]] = []
         self.screenshots: List[tuple] = []
-        self.start_time: Optional[float] = None
+        self.last_action_time: Optional[float] = None
 
         # Get screen size
         try:
@@ -195,12 +201,46 @@ class MacroMaker:
             return
 
         # Record click with relative coordinates and timing
+        # Store delay since last action (0 for first action)
         current_time = time.time()
+        if self.last_action_time is None:
+            delay = 0.0
+        else:
+            delay = current_time - self.last_action_time
+
         relative_x = x / self.screen_size[0]
         relative_y = y / self.screen_size[1]
 
+        # Check for double-click: two left clicks in rapid succession with minimal movement
+        # If detected, upgrade previous click to "doubleleft" instead of adding new click
+        is_double_click = False
+        if (
+            button.name == "left"
+            and self.clicks
+            and self.clicks[-1]["button"] == "left"
+            and delay < DOUBLE_CLICK_TIME_THRESHOLD
+        ):
+            # Check distance from previous click
+            prev_x = self.clicks[-1]["absolute_x"]
+            prev_y = self.clicks[-1]["absolute_y"]
+            distance = ((x - prev_x) ** 2 + (y - prev_y) ** 2) ** 0.5
+            if distance < DOUBLE_CLICK_DISTANCE_THRESHOLD:
+                is_double_click = True
+
+        if is_double_click:
+            # Upgrade previous click to double-click, discard this click
+            self.clicks[-1]["button"] = "doubleleft"
+            # Don't update last_action_time - the original click time remains
+            logger.info(
+                f"Detected double-click, upgrading click {len(self.clicks)} to doubleleft"
+            )
+            return
+
+        # Normal click - update timing and record
+        self.last_action_time = current_time
+
         click_data = {
-            "timestamp": current_time - self.start_time,
+            "delay": delay,
             "button": button.name,
             "relative_x": relative_x,
             "relative_y": relative_y,
@@ -275,7 +315,7 @@ class MacroMaker:
         self.recording = True
         self.clicks = []
         self.screenshots = []
-        self.start_time = time.time()
+        self.last_action_time = None  # Reset for first click to have delay=0
 
         # Show notification
         if self.notification_handler:
@@ -436,10 +476,14 @@ class MacroMaker:
         if not ocr_text or not offset_from_text or not self.ocr_handler:
             return fallback_x, fallback_y, "relative"
 
+        # Log what we're searching for BEFORE the search
+        logger.debug(f"OCR targeting: searching for text '{ocr_text}'...")
+
         # Take screenshot for OCR matching
         screenshot = pyautogui.screenshot()
 
         # Try exact OCR match first
+        logger.debug(f"OCR: trying exact match for '{ocr_text}'...")
         text_match = self.ocr_handler.find_text_location(
             screenshot=screenshot,
             target_text=ocr_text,
@@ -457,6 +501,10 @@ class MacroMaker:
 
         # Try fuzzy matching as fallback
         # Use original recorded position as proximity hint
+        logger.debug(
+            f"OCR: exact match failed, trying fuzzy match for '{ocr_text}' "
+            f"(threshold: {self.config.fuzzy_match_threshold:.0%})..."
+        )
         fuzzy_match = self.ocr_handler.find_text_location_fuzzy(
             screenshot=screenshot,
             target_text=ocr_text,
@@ -546,24 +594,39 @@ class MacroMaker:
             self.notification_handler.notify_playback_start(filename=filename)
 
         # Execute sequence
+        # Track last timestamp for backward compatibility with old files
         last_timestamp = 0
 
         for i, click in enumerate(clicks):
-            # Calculate wait time
-            wait_time = click["timestamp"] - last_timestamp
-            last_timestamp = click["timestamp"]
+            # Get wait time: use "delay" field if present (new format),
+            # otherwise compute from "timestamp" (old format for backward compat)
+            if "delay" in click:
+                wait_time = click["delay"]
+            else:
+                wait_time = click["timestamp"] - last_timestamp
+                last_timestamp = click["timestamp"]
+
+            # Build action description BEFORE waiting so user knows what's coming
+            button_name = click["button"]
+            click_type = "Double-click" if button_name == "doubleleft" else f"{button_name.capitalize()} click"
+            ocr_text = click.get("ocr_text")
+
+            if ocr_text:
+                planned_action = f"{click_type} near OCR text '{ocr_text}'"
+            else:
+                planned_action = f"{click_type} at relative ({click['relative_x']:.3f}, {click['relative_y']:.3f})"
 
             if wait_time > 0:
-                logger.debug(f"Waiting {wait_time:.2f}s...")
+                logger.debug(f"Waiting {wait_time:.2f}s before: {planned_action}")
                 time.sleep(wait_time)
 
             # Resolve click coordinates using OCR targeting or relative coords
             abs_x, abs_y, resolution_method = self._resolve_click_coordinates(click=click)
 
-            # Prepare action description
-            action_desc = f"Click at ({abs_x}, {abs_y})"
-            if "ocr_text" in click:
-                action_desc += f" near '{click['ocr_text']}' ({resolution_method})"
+            # Prepare final action description with resolved coordinates
+            action_desc = f"{click_type} at ({abs_x}, {abs_y})"
+            if ocr_text:
+                action_desc += f" near '{ocr_text}' ({resolution_method})"
 
             # Show step notification
             if self.notification_handler:
@@ -571,13 +634,8 @@ class MacroMaker:
                     step_num=i + 1, total_steps=len(clicks), action=action_desc
                 )
 
-            # Map button name to Button enum
-            button_map = {
-                "left": Button.left,
-                "right": Button.right,
-                "middle": Button.middle,
-            }
-            button = button_map.get(click["button"], Button.left)
+            # Map button name to action
+            button_name = click["button"]
 
             logger.info(f"Step {i + 1}/{len(clicks)}: {action_desc}")
 
@@ -587,7 +645,18 @@ class MacroMaker:
                 return
 
             try:
-                pyautogui.click(x=abs_x, y=abs_y, button=button.name)
+                if button_name == "doubleleft":
+                    # Double-click action
+                    pyautogui.doubleClick(x=abs_x, y=abs_y)
+                else:
+                    # Map to Button enum for single clicks
+                    button_map = {
+                        "left": Button.left,
+                        "right": Button.right,
+                        "middle": Button.middle,
+                    }
+                    button = button_map.get(button_name, Button.left)
+                    pyautogui.click(x=abs_x, y=abs_y, button=button.name)
             except Exception as e:
                 logger.warning(f"Failed to perform click at ({abs_x}, {abs_y}): {e}")
                 continue
