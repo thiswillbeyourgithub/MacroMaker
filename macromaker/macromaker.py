@@ -623,6 +623,27 @@ class MacroMaker:
             # Resolve click coordinates using OCR targeting or relative coords
             abs_x, abs_y, resolution_method = self._resolve_click_coordinates(click=click)
 
+            # If OCR targeting failed (text was expected but not found), prompt user
+            # This allows the user to manually verify/click before continuing
+            if ocr_text and resolution_method == "relative":
+                logger.warning(
+                    f"OCR targeting FAILED for text '{ocr_text}' at step {i + 1}. "
+                    f"Falling back to relative coords ({abs_x}, {abs_y})."
+                )
+                try:
+                    user_input = input(
+                        f"Continue with fallback coordinates? [y/N]: "
+                    ).strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    # Non-interactive mode or Ctrl+C - abort
+                    logger.info("Aborting playback (non-interactive or interrupted).")
+                    return
+
+                if user_input != "y":
+                    logger.info("User chose to abort playback.")
+                    return
+                logger.info("User chose to continue with fallback coordinates.")
+
             # Prepare final action description with resolved coordinates
             action_desc = f"{click_type} at ({abs_x}, {abs_y})"
             if ocr_text:
