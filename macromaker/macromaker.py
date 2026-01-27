@@ -321,6 +321,14 @@ class MacroMaker:
         """
         Process screenshots with OCR to find text near clicks.
 
+        For each click, finds the closest text line and stores:
+        - ocr_text: the detected text string
+        - text_center_x, text_center_y: center of the text bounding box
+        - offset_from_text: [dx, dy] offset from text center to actual click position
+
+        These fields enable OCR-based click targeting during playback. The offset
+        allows clicking at precise positions relative to the detected text.
+
         Raises
         ------
         RuntimeError
@@ -331,23 +339,38 @@ class MacroMaker:
 
         for screenshot, click_index in self.screenshots:
             click = self.clicks[click_index]
+            click_x = click["absolute_x"]
+            click_y = click["absolute_y"]
 
             # Find closest text to click location - let exceptions propagate
-            closest_text = self.ocr_handler.find_closest_text(
+            # Returns TextMatch with text and bounding box center coordinates
+            text_match = self.ocr_handler.find_closest_text(
                 screenshot=screenshot,
-                click_x=click["absolute_x"],
-                click_y=click["absolute_y"],
+                click_x=click_x,
+                click_y=click_y,
             )
 
-            if closest_text:
-                click["ocr_text"] = closest_text
+            if text_match:
+                # Store text and its bounding box center
+                click["ocr_text"] = text_match.text
+                click["text_center_x"] = text_match.center_x
+                click["text_center_y"] = text_match.center_y
+
+                # Compute offset from text center to actual click position
+                # This allows reproducing the exact click position relative to text
+                offset_x = click_x - text_match.center_x
+                offset_y = click_y - text_match.center_y
+                click["offset_from_text"] = [offset_x, offset_y]
+
                 logger.debug(
-                    f"Click {click_index + 1}: Found text '{closest_text}' near click"
+                    f"Click {click_index + 1}: Found text '{text_match.text}' "
+                    f"at ({text_match.center_x}, {text_match.center_y}), "
+                    f"offset [{offset_x}, {offset_y}]"
                 )
             else:
                 logger.warning(
                     f"Click {click_index + 1}: No text found near click at "
-                    f"({click['absolute_x']}, {click['absolute_y']})"
+                    f"({click_x}, {click_y})"
                 )
 
     def _save_sequence(self) -> str:
