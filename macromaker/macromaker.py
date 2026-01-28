@@ -539,7 +539,10 @@ class MacroMaker:
         return fallback_x, fallback_y, "relative"
 
     def run(
-        self, filename: str, variables: Optional[Dict[str, str]] = None
+        self,
+        filename: str,
+        variables: Optional[Dict[str, str]] = None,
+        interactive: bool = True,
     ) -> None:
         """
         Run a sequence from a YAML file.
@@ -555,6 +558,10 @@ class MacroMaker:
             Path to sequence YAML file.
         variables : Optional[Dict[str, str]]
             Runtime variables for $$VARNAME substitution.
+        interactive : bool
+            If True, prompts user for confirmation when OCR targeting fails.
+            If False (e.g., when running from GUI), automatically continues
+            with fallback coordinates. Default: True.
 
         Raises
         ------
@@ -630,26 +637,32 @@ class MacroMaker:
             # Resolve click coordinates using OCR targeting or relative coords
             abs_x, abs_y, resolution_method = self._resolve_click_coordinates(click=click)
 
-            # If OCR targeting failed (text was expected but not found), prompt user
-            # This allows the user to manually verify/click before continuing
+            # If OCR targeting failed (text was expected but not found), handle it
+            # In interactive mode (CLI), prompt user for confirmation
+            # In non-interactive mode (GUI), automatically continue with fallback
             if ocr_text and resolution_method == "relative":
                 logger.warning(
                     f"OCR targeting FAILED for text '{ocr_text}' at step {i + 1}. "
                     f"Falling back to relative coords ({abs_x}, {abs_y})."
                 )
-                try:
-                    user_input = input(
-                        f"Continue with fallback coordinates? [y/N]: "
-                    ).strip().lower()
-                except (EOFError, KeyboardInterrupt):
-                    # Non-interactive mode or Ctrl+C - abort
-                    logger.info("Aborting playback (non-interactive or interrupted).")
-                    return
+                if interactive:
+                    # CLI mode: prompt for confirmation
+                    try:
+                        user_input = input(
+                            f"Continue with fallback coordinates? [y/N]: "
+                        ).strip().lower()
+                    except (EOFError, KeyboardInterrupt):
+                        # Non-interactive mode or Ctrl+C - abort
+                        logger.info("Aborting playback (non-interactive or interrupted).")
+                        return
 
-                if user_input != "y":
-                    logger.info("User chose to abort playback.")
-                    return
-                logger.info("User chose to continue with fallback coordinates.")
+                    if user_input != "y":
+                        logger.info("User chose to abort playback.")
+                        return
+                    logger.info("User chose to continue with fallback coordinates.")
+                else:
+                    # Non-interactive mode (GUI): auto-continue with fallback
+                    logger.info("Non-interactive mode: continuing with fallback coordinates.")
 
             # Prepare final action description with resolved coordinates
             action_desc = f"{click_type} at ({abs_x}, {abs_y})"

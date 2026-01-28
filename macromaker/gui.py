@@ -11,21 +11,19 @@ Key components:
 
 Design decisions:
 - tkinter was chosen because it's bundled with Python and works on all platforms
-- platformdirs is used to store recorded macros in the appropriate user data directory
+- Macros are stored in ~/.macromaker/macros (robust, works on corporate systems)
 - Recording/playback runs in separate threads to keep the GUI responsive
 - The log text widget is read-only but selectable for copying
+- Playback runs in non-interactive mode to avoid blocking the GUI
 """
 
-import os
 import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
-import platformdirs
 from loguru import logger
 
 from . import __version__
@@ -33,32 +31,11 @@ from .config import Config
 from .macromaker import MacroMaker
 from .settings import (
     find_tesseract,
-    get_tesseract_path,
+    get_macros_directory,
+    open_data_directory,
     set_tesseract_path,
     validate_tesseract_at_path,
 )
-
-# Application name for platformdirs
-APP_NAME: str = "macromaker"
-
-
-def get_macros_directory() -> Path:
-    """
-    Get the directory where recorded macros are stored.
-
-    Uses platformdirs to determine the appropriate location:
-    - Linux: ~/.local/share/macromaker
-    - macOS: ~/Library/Application Support/macromaker
-    - Windows: %APPDATA%\\macromaker
-
-    Returns
-    -------
-    Path
-        Path to the macros directory (created if it doesn't exist).
-    """
-    data_dir = Path(platformdirs.user_data_dir(appname=APP_NAME))
-    data_dir.mkdir(parents=True, exist_ok=True)
-    return data_dir
 
 
 class TextWidgetLogSink:
@@ -213,6 +190,19 @@ class MainWindow:
         )
         self.ocr_check.pack(side=tk.LEFT)
 
+        # Spacer to push Open Folder button to the right
+        spacer = tk.Frame(master=button_frame)
+        spacer.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        # Button to open the macros/data folder in system file manager
+        self.open_folder_button = tk.Button(
+            master=button_frame,
+            text="Open Folder",
+            command=self._on_open_folder,
+            width=12,
+        )
+        self.open_folder_button.pack(side=tk.RIGHT)
+
         # Tesseract path (set if user selects custom path via file picker)
         self._tesseract_path: Optional[str] = None
 
@@ -286,6 +276,18 @@ class MainWindow:
         state = tk.NORMAL if enabled else tk.DISABLED
         self.record_button.config(state=state)
         self.run_button.config(state=state)
+
+    def _on_open_folder(self) -> None:
+        """Open the MacroMaker data folder in the system file manager."""
+        if open_data_directory():
+            logger.info(f"Opened folder: {get_macros_directory().parent}")
+        else:
+            # If automatic open failed, show the path in a dialog
+            folder_path = get_macros_directory().parent
+            messagebox.showinfo(
+                title="Data Folder",
+                message=f"MacroMaker data folder:\n\n{folder_path}",
+            )
 
     def _on_ocr_toggle(self) -> None:
         """
@@ -527,7 +529,8 @@ class MainWindow:
             maker = MacroMaker(config=config)
 
             logger.info(f"Running macro: {filepath}")
-            maker.run(filename=filepath)
+            # interactive=False prevents blocking input() prompts in GUI
+            maker.run(filename=filepath, interactive=False)
 
             # Update GUI on main thread
             self.root.after(0, self._on_run_complete)

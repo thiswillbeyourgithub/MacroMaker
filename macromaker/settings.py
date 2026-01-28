@@ -1,52 +1,143 @@
 """
 Settings management for MacroMaker.
 
-This module handles persistent user settings stored in the platformdirs
-user config directory. Currently manages tesseract path configuration,
-which is needed for OCR functionality.
+This module handles persistent user settings and macro storage. Uses a robust
+folder approach that falls back to ~/.macromaker if platformdirs fails (which
+can happen on some corporate/restricted installations).
 
 Design decisions:
 - Uses YAML for settings file (consistent with sequence files)
-- Settings are stored in user config directory via platformdirs
+- Primary storage: ~/.macromaker (simple, reliable, works everywhere)
+- Fallback: platformdirs if home dir approach fails
 - Provides functions to validate tesseract availability
 - Falls back gracefully when settings file doesn't exist
 """
 
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
-import platformdirs
 import pytesseract
 import yaml
 from loguru import logger
 
 
-# Application name for platformdirs
+# Application name
 APP_NAME: str = "macromaker"
 
 # Settings filename
 SETTINGS_FILENAME: str = "settings.yaml"
+
+# Subfolders within the data directory
+MACROS_SUBFOLDER: str = "macros"
+
+
+def get_data_directory() -> Path:
+    """
+    Get the MacroMaker data directory using a robust approach.
+
+    Uses ~/.macromaker as primary location (simple, reliable, works on
+    corporate/restricted systems). Falls back to platformdirs if the
+    home directory approach fails.
+
+    Returns
+    -------
+    Path
+        Path to the data directory (created if needed).
+    """
+    # Primary: ~/.macromaker (works reliably across all systems)
+    home = Path.home()
+    data_dir = home / f".{APP_NAME}"
+
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        # Test write access by creating a test file
+        test_file = data_dir / ".write_test"
+        test_file.touch()
+        test_file.unlink()
+        logger.debug(f"Using data directory: {data_dir}")
+        return data_dir
+    except (OSError, PermissionError) as e:
+        logger.warning(f"Cannot use ~/.{APP_NAME}: {e}, trying platformdirs")
+
+    # Fallback: platformdirs (might work on some restricted systems)
+    try:
+        import platformdirs
+        data_dir = Path(platformdirs.user_data_dir(appname=APP_NAME))
+        data_dir.mkdir(parents=True, exist_ok=True)
+        logger.debug(f"Using platformdirs data directory: {data_dir}")
+        return data_dir
+    except Exception as e:
+        logger.error(f"Cannot create data directory: {e}")
+        # Last resort: current directory
+        data_dir = Path.cwd() / f".{APP_NAME}"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        logger.warning(f"Using current directory fallback: {data_dir}")
+        return data_dir
+
+
+def get_macros_directory() -> Path:
+    """
+    Get the directory where recorded macros are stored.
+
+    Returns
+    -------
+    Path
+        Path to the macros directory (created if needed).
+    """
+    macros_dir = get_data_directory() / MACROS_SUBFOLDER
+    macros_dir.mkdir(parents=True, exist_ok=True)
+    return macros_dir
 
 
 def get_settings_path() -> Path:
     """
     Get the path to the settings file.
 
-    Uses platformdirs to determine the appropriate location:
-    - Linux: ~/.config/macromaker/settings.yaml
-    - macOS: ~/Library/Application Support/macromaker/settings.yaml
-    - Windows: %APPDATA%\\macromaker\\settings.yaml
-
     Returns
     -------
     Path
         Path to the settings file (directory created if needed).
     """
-    config_dir = Path(platformdirs.user_config_dir(appname=APP_NAME))
-    config_dir.mkdir(parents=True, exist_ok=True)
-    return config_dir / SETTINGS_FILENAME
+    return get_data_directory() / SETTINGS_FILENAME
+
+
+def open_data_directory() -> bool:
+    """
+    Open the data directory in the system file manager.
+
+    Returns
+    -------
+    bool
+        True if successful, False otherwise.
+    """
+    data_dir = get_data_directory()
+
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(data_dir))
+        elif sys.platform == "darwin":
+            subprocess.run(["open", str(data_dir)], check=True)
+        else:
+            # Linux - try xdg-open first, then common file managers
+            try:
+                subprocess.run(["xdg-open", str(data_dir)], check=True)
+            except FileNotFoundError:
+                # Fallback to common file managers
+                for fm in ["nautilus", "dolphin", "thunar", "pcmanfm", "nemo"]:
+                    if shutil.which(fm):
+                        subprocess.run([fm, str(data_dir)], check=True)
+                        break
+                else:
+                    logger.warning("No file manager found")
+                    return False
+        return True
+    except Exception as e:
+        logger.error(f"Failed to open data directory: {e}")
+        return False
 
 
 def load_settings() -> dict:
