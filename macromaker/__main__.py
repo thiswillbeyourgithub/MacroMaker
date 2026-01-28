@@ -325,6 +325,24 @@ def run(
         sys.exit(1)
 
 
+@cli.command()
+def gui() -> None:
+    """
+    Launch the MacroMaker graphical user interface.
+
+    Opens a window with controls for recording and playing back macros.
+    Recorded macros are saved to the user's data directory.
+
+    Examples:
+
+        macromaker gui
+    """
+    # Import here to avoid loading GUI dependencies for other commands
+    from .gui import launch_gui
+
+    launch_gui()
+
+
 def main() -> None:
     """Main entry point for MacroMaker CLI."""
     cli()

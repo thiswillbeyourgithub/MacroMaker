@@ -23,6 +23,7 @@ setup(
         "click>=8.0.0",  # CLI framework
         "loguru>=0.6.0",  # Logging
         "rapidfuzz>=3.0.0",  # Fuzzy text matching for OCR fallback
+        "platformdirs>=3.0.0",  # Cross-platform user data directory for GUI
     ],
     entry_points={
         "console_scripts": [
