@@ -17,6 +17,7 @@ Design decisions:
 - Playback runs in non-interactive mode to avoid blocking the GUI
 """
 
+import os
 import sys
 import threading
 import tkinter as tk
