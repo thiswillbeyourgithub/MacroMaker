@@ -19,6 +19,7 @@ from loguru import logger
 
 from . import __version__
 from .config import Config
+from .settings import ensure_tesseract_available, get_tesseract_path
 
 # Version string used by click's --version flag
 VERSION: str = __version__
@@ -227,6 +228,19 @@ def record(
     """
     configure_logging(verbose=verbose)
 
+    # If OCR is enabled, validate tesseract is available before proceeding
+    # This gives immediate feedback rather than failing during recording
+    effective_tesseract_path = tesseract_path
+    if ocr:
+        try:
+            effective_tesseract_path = ensure_tesseract_available(
+                cli_path=tesseract_path
+            )
+            logger.debug(f"Using tesseract at: {effective_tesseract_path}")
+        except RuntimeError as e:
+            logger.error(str(e))
+            sys.exit(1)
+
     config = build_config(
         failsafe=failsafe,
         corner_threshold=corner_threshold,
@@ -234,7 +248,7 @@ def record(
         ocr_confidence=ocr_confidence,
         ocr_search_radius=ocr_search_radius,
         notification_timeout=notification_timeout,
-        tesseract_path=tesseract_path,
+        tesseract_path=effective_tesseract_path,
         fuzzy_threshold=fuzzy_threshold,
     )
 

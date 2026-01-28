@@ -31,6 +31,12 @@ from loguru import logger
 from . import __version__
 from .config import Config
 from .macromaker import MacroMaker
+from .settings import (
+    find_tesseract,
+    get_tesseract_path,
+    set_tesseract_path,
+    validate_tesseract_at_path,
+)
 
 # Application name for platformdirs
 APP_NAME: str = "macromaker"
@@ -197,13 +203,18 @@ class MainWindow:
         self.run_button.pack(side=tk.LEFT, padx=(0, 10))
 
         # OCR checkbox for recording
+        # When checked, validates tesseract is available and prompts for path if not
         self.ocr_var = tk.BooleanVar(value=False)
-        ocr_check = tk.Checkbutton(
+        self.ocr_check = tk.Checkbutton(
             master=button_frame,
             text="Use OCR",
             variable=self.ocr_var,
+            command=self._on_ocr_toggle,
         )
-        ocr_check.pack(side=tk.LEFT)
+        self.ocr_check.pack(side=tk.LEFT)
+
+        # Tesseract path (set if user selects custom path via file picker)
+        self._tesseract_path: Optional[str] = None
 
         # --- Log section ---
         log_frame = tk.LabelFrame(master=main_frame, text="Logs", padx=5, pady=5)
@@ -276,6 +287,76 @@ class MainWindow:
         self.record_button.config(state=state)
         self.run_button.config(state=state)
 
+    def _on_ocr_toggle(self) -> None:
+        """
+        Handle OCR checkbox toggle - validate tesseract availability.
+
+        When the user enables OCR, checks if tesseract is available.
+        If not found, opens a file picker to select the tesseract executable
+        and saves the path to settings for future use.
+        """
+        if not self.ocr_var.get():
+            # OCR being disabled, nothing to check
+            return
+
+        # Try to find tesseract
+        tesseract_path = find_tesseract()
+
+        if tesseract_path:
+            self._tesseract_path = tesseract_path
+            logger.info(f"Tesseract found: {tesseract_path}")
+            return
+
+        # Tesseract not found - prompt user to select it
+        logger.warning("Tesseract not found in system PATH or common locations")
+
+        result = messagebox.askyesno(
+            title="Tesseract Not Found",
+            message=(
+                "Tesseract OCR is required for OCR functionality but was not found.\n\n"
+                "Would you like to select the tesseract executable manually?"
+            ),
+        )
+
+        if not result:
+            # User declined - uncheck OCR
+            self.ocr_var.set(False)
+            return
+
+        # Open file picker for tesseract executable
+        filepath = filedialog.askopenfilename(
+            title="Select Tesseract Executable",
+            filetypes=[
+                ("Executable", "tesseract*"),
+                ("All files", "*.*"),
+            ],
+        )
+
+        if not filepath:
+            # User cancelled file picker - uncheck OCR
+            self.ocr_var.set(False)
+            return
+
+        # Validate the selected path
+        if validate_tesseract_at_path(filepath):
+            # Save to settings for future use
+            set_tesseract_path(filepath)
+            self._tesseract_path = filepath
+            logger.info(f"Tesseract configured: {filepath}")
+            messagebox.showinfo(
+                title="Tesseract Configured",
+                message=f"Tesseract path saved:\n{filepath}\n\nThis will be used for future OCR operations.",
+            )
+        else:
+            # Invalid selection - uncheck OCR
+            messagebox.showerror(
+                title="Invalid Tesseract",
+                message=(
+                    f"The selected file is not a valid tesseract executable:\n{filepath}"
+                ),
+            )
+            self.ocr_var.set(False)
+
     def _on_record(self) -> None:
         """Handle Record button click - start recording in a background thread."""
         if self.is_recording:
@@ -326,7 +407,8 @@ class MainWindow:
             Whether to enable OCR text detection.
         """
         try:
-            config = Config()  # Use defaults
+            # Use tesseract path if one was configured during OCR checkbox validation
+            config = Config(tesseract_path=self._tesseract_path)
             maker = MacroMaker(config=config)
 
             # Temporarily override the save filename
