@@ -15,15 +15,20 @@ Design decisions:
 - Recording/playback runs in separate threads to keep the GUI responsive
 - The log text widget is read-only but selectable for copying
 - Playback runs in non-interactive mode to avoid blocking the GUI
+- Mode selection (Record/Run) determines what is shown in the content area:
+  - No mode selected: empty content area
+  - Record mode: logs displayed during recording
+  - Run mode: macro list shown, logs displayed during playback
 """
 
 import os
 import sys
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext
+from tkinter import messagebox, scrolledtext, ttk
 from datetime import datetime
-from typing import Optional
+from pathlib import Path
+from typing import List, Optional, Tuple
 
 from loguru import logger
 
@@ -33,7 +38,9 @@ from .macromaker import MacroMaker
 from .settings import (
     find_tesseract,
     get_macros_directory,
+    get_ocr_enabled,
     open_data_directory,
+    set_ocr_enabled,
     set_tesseract_path,
     validate_tesseract_at_path,
 )
@@ -99,25 +106,25 @@ class MainWindow:
     """
     Main application window for MacroMaker GUI.
 
-    Provides controls for recording and playing back macros, with a log display
-    showing operation progress. Recorded macros are saved to the platformdirs
-    user data directory.
+    Provides controls for recording and playing back macros. The content area
+    displays either a macro list (Run mode) or logs (during recording/playback).
 
     Attributes
     ----------
     root : tk.Tk
         The root tkinter window.
-    macro_name_var : tk.StringVar
-        Variable bound to the macro name entry field.
-    status_var : tk.StringVar
-        Variable bound to the status bar label.
-    log_text : scrolledtext.ScrolledText
-        Text widget displaying log output.
+    mode_var : tk.StringVar
+        Variable bound to mode radio buttons ("record", "run", or "").
     is_recording : bool
         Whether recording is currently in progress.
     is_running : bool
         Whether playback is currently in progress.
     """
+
+    # Mode constants
+    MODE_NONE = ""
+    MODE_RECORD = "record"
+    MODE_RUN = "run"
 
     def __init__(self) -> None:
         """Initialize the main window and set up the GUI."""
@@ -130,10 +137,14 @@ class MainWindow:
         self.is_recording = False
         self.is_running = False
         self._log_sink_id: Optional[int] = None
+        self._tesseract_path: Optional[str] = None
 
         # Create GUI components
         self._create_widgets()
         self._setup_logging()
+
+        # Load saved OCR setting and validate tesseract if needed
+        self._load_ocr_setting()
 
         # Handle window close
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -144,77 +155,131 @@ class MainWindow:
         main_frame = tk.Frame(master=self.root, padx=10, pady=10)
         main_frame.pack(fill=tk.BOTH, expand=True)
 
-        # --- Top section: Macro name input ---
-        name_frame = tk.Frame(master=main_frame)
-        name_frame.pack(fill=tk.X, pady=(0, 10))
+        # --- Top section: Mode selection and options ---
+        top_frame = tk.Frame(master=main_frame)
+        top_frame.pack(fill=tk.X, pady=(0, 10))
 
-        tk.Label(master=name_frame, text="Macro Name:").pack(side=tk.LEFT)
+        # Mode radio buttons
+        self.mode_var = tk.StringVar(value=self.MODE_NONE)
 
-        self.macro_name_var = tk.StringVar(value="my_macro")
-        name_entry = tk.Entry(
-            master=name_frame,
-            textvariable=self.macro_name_var,
-            width=30,
-        )
-        name_entry.pack(side=tk.LEFT, padx=(5, 0))
-
-        tk.Label(master=name_frame, text=".yaml").pack(side=tk.LEFT)
-
-        # --- Button section ---
-        button_frame = tk.Frame(master=main_frame)
-        button_frame.pack(fill=tk.X, pady=(0, 10))
-
-        self.record_button = tk.Button(
-            master=button_frame,
+        self.record_radio = tk.Radiobutton(
+            master=top_frame,
             text="Record",
-            command=self._on_record,
-            width=12,
+            variable=self.mode_var,
+            value=self.MODE_RECORD,
+            command=self._on_mode_change,
         )
-        self.record_button.pack(side=tk.LEFT, padx=(0, 10))
+        self.record_radio.pack(side=tk.LEFT)
 
-        self.run_button = tk.Button(
-            master=button_frame,
-            text="Run...",
-            command=self._on_run,
-            width=12,
+        self.run_radio = tk.Radiobutton(
+            master=top_frame,
+            text="Run",
+            variable=self.mode_var,
+            value=self.MODE_RUN,
+            command=self._on_mode_change,
         )
-        self.run_button.pack(side=tk.LEFT, padx=(0, 10))
+        self.run_radio.pack(side=tk.LEFT, padx=(10, 0))
 
-        # OCR checkbox for recording
-        # When checked, validates tesseract is available and prompts for path if not
+        # Separator
+        ttk.Separator(master=top_frame, orient=tk.VERTICAL).pack(
+            side=tk.LEFT, fill=tk.Y, padx=15
+        )
+
+        # OCR checkbox (saved to settings)
         self.ocr_var = tk.BooleanVar(value=False)
         self.ocr_check = tk.Checkbutton(
-            master=button_frame,
+            master=top_frame,
             text="Use OCR",
             variable=self.ocr_var,
             command=self._on_ocr_toggle,
         )
         self.ocr_check.pack(side=tk.LEFT)
 
-        # Spacer to push Open Folder button to the right
-        spacer = tk.Frame(master=button_frame)
+        # Spacer
+        spacer = tk.Frame(master=top_frame)
         spacer.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        # Button to open the macros/data folder in system file manager
+        # Open Folder button
         self.open_folder_button = tk.Button(
-            master=button_frame,
+            master=top_frame,
             text="Open Folder",
             command=self._on_open_folder,
-            width=12,
         )
         self.open_folder_button.pack(side=tk.RIGHT)
 
-        # Tesseract path (set if user selects custom path via file picker)
-        self._tesseract_path: Optional[str] = None
+        # --- Record options frame (shown when Record mode selected) ---
+        self.record_options_frame = tk.Frame(master=main_frame)
 
-        # --- Log section ---
-        log_frame = tk.LabelFrame(master=main_frame, text="Logs", padx=5, pady=5)
-        log_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+        tk.Label(master=self.record_options_frame, text="Macro Name:").pack(
+            side=tk.LEFT
+        )
+        self.macro_name_var = tk.StringVar(value="my_macro")
+        name_entry = tk.Entry(
+            master=self.record_options_frame,
+            textvariable=self.macro_name_var,
+            width=30,
+        )
+        name_entry.pack(side=tk.LEFT, padx=(5, 0))
+        tk.Label(master=self.record_options_frame, text=".yaml").pack(side=tk.LEFT)
 
-        # ScrolledText is a Text widget with a built-in scrollbar
-        # state=DISABLED makes it read-only but still selectable/copyable
+        self.start_record_button = tk.Button(
+            master=self.record_options_frame,
+            text="Start Recording",
+            command=self._on_start_record,
+        )
+        self.start_record_button.pack(side=tk.LEFT, padx=(15, 0))
+
+        # --- Content area: switches between macro list and logs ---
+        self.content_frame = tk.Frame(master=main_frame)
+        self.content_frame.pack(fill=tk.BOTH, expand=True, pady=(0, 10))
+
+        # Macro list (shown in Run mode when not running)
+        self.macro_list_frame = tk.LabelFrame(
+            master=self.content_frame, text="Macros", padx=5, pady=5
+        )
+
+        # Create treeview for macro list with columns
+        columns = ("name", "date")
+        self.macro_tree = ttk.Treeview(
+            master=self.macro_list_frame,
+            columns=columns,
+            show="headings",
+            selectmode="browse",
+        )
+        self.macro_tree.heading("name", text="Name")
+        self.macro_tree.heading("date", text="Date")
+        self.macro_tree.column("name", width=250)
+        self.macro_tree.column("date", width=150)
+
+        # Scrollbar for treeview
+        tree_scrollbar = ttk.Scrollbar(
+            master=self.macro_list_frame,
+            orient=tk.VERTICAL,
+            command=self.macro_tree.yview,
+        )
+        self.macro_tree.configure(yscrollcommand=tree_scrollbar.set)
+
+        self.macro_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        tree_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Double-click to run
+        self.macro_tree.bind("<Double-1>", self._on_macro_double_click)
+
+        # Run button below the list
+        self.run_selected_button = tk.Button(
+            master=self.macro_list_frame,
+            text="Run Selected",
+            command=self._on_run_selected,
+        )
+        # Will be packed when frame is shown
+
+        # Log display (shown during recording or running)
+        self.log_frame = tk.LabelFrame(
+            master=self.content_frame, text="Logs", padx=5, pady=5
+        )
+
         self.log_text = scrolledtext.ScrolledText(
-            master=log_frame,
+            master=self.log_frame,
             wrap=tk.WORD,
             state=tk.DISABLED,
             font=("Courier", 9),
@@ -223,7 +288,7 @@ class MainWindow:
         self.log_text.pack(fill=tk.BOTH, expand=True)
 
         # --- Status bar ---
-        self.status_var = tk.StringVar(value="Ready")
+        self.status_var = tk.StringVar(value="Select Record or Run mode")
         status_bar = tk.Label(
             master=main_frame,
             textvariable=self.status_var,
@@ -244,7 +309,7 @@ class MainWindow:
             sink=sink.write,
             level="INFO",
             format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <level>{message}</level>",
-            colorize=False,  # No ANSI codes in GUI
+            colorize=False,
         )
 
         # Also log to stderr for debugging
@@ -254,36 +319,131 @@ class MainWindow:
             format="<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <level>{message}</level>",
         )
 
-    def _set_status(self, status: str) -> None:
-        """
-        Update the status bar text.
+    def _load_ocr_setting(self) -> None:
+        """Load OCR enabled setting and validate tesseract if needed."""
+        ocr_enabled = get_ocr_enabled()
+        self.ocr_var.set(ocr_enabled)
 
-        Parameters
-        ----------
-        status : str
-            The new status text.
-        """
+        if ocr_enabled:
+            # Validate tesseract is available
+            tesseract_path = find_tesseract()
+            if tesseract_path:
+                self._tesseract_path = tesseract_path
+            else:
+                # Tesseract not found, disable OCR
+                logger.warning("OCR was enabled but tesseract not found, disabling")
+                self.ocr_var.set(False)
+                set_ocr_enabled(False)
+
+    def _set_status(self, status: str) -> None:
+        """Update the status bar text."""
         self.status_var.set(status)
 
-    def _set_buttons_enabled(self, enabled: bool) -> None:
-        """
-        Enable or disable the Record and Run buttons.
+    def _on_mode_change(self) -> None:
+        """Handle mode radio button change."""
+        mode = self.mode_var.get()
 
-        Parameters
-        ----------
-        enabled : bool
-            Whether buttons should be enabled.
+        # Hide all content
+        self.record_options_frame.pack_forget()
+        self.macro_list_frame.pack_forget()
+        self.log_frame.pack_forget()
+
+        if mode == self.MODE_RECORD:
+            # Show record options
+            self.record_options_frame.pack(fill=tk.X, pady=(0, 10))
+            self._set_status("Enter macro name and click Start Recording")
+
+        elif mode == self.MODE_RUN:
+            # Show macro list
+            self._refresh_macro_list()
+            self.macro_list_frame.pack(fill=tk.BOTH, expand=True)
+            self.run_selected_button.pack(side=tk.BOTTOM, pady=(5, 0))
+            self._set_status("Select a macro and double-click or click Run Selected")
+
+    def _show_logs(self) -> None:
+        """Switch content area to show logs."""
+        self.record_options_frame.pack_forget()
+        self.macro_list_frame.pack_forget()
+        self.log_frame.pack(fill=tk.BOTH, expand=True)
+
+    def _get_macro_files(self) -> List[Tuple[Path, datetime]]:
         """
-        state = tk.NORMAL if enabled else tk.DISABLED
-        self.record_button.config(state=state)
-        self.run_button.config(state=state)
+        Get list of macro files with their modification dates.
+
+        Returns
+        -------
+        List[Tuple[Path, datetime]]
+            List of (filepath, modification_date) tuples, sorted by most recent.
+        """
+        macros_dir = get_macros_directory()
+        macro_files = []
+
+        for ext in ("*.yaml", "*.yml"):
+            for filepath in macros_dir.glob(ext):
+                try:
+                    mtime = datetime.fromtimestamp(filepath.stat().st_mtime)
+                    macro_files.append((filepath, mtime))
+                except OSError:
+                    continue
+
+        # Sort by date, most recent first
+        macro_files.sort(key=lambda x: x[1], reverse=True)
+        return macro_files
+
+    def _refresh_macro_list(self) -> None:
+        """Refresh the macro list treeview with current files."""
+        # Clear existing items
+        for item in self.macro_tree.get_children():
+            self.macro_tree.delete(item)
+
+        # Add macro files
+        macro_files = self._get_macro_files()
+        for filepath, mtime in macro_files:
+            date_str = mtime.strftime("%Y-%m-%d %H:%M")
+            self.macro_tree.insert(
+                "",
+                tk.END,
+                values=(filepath.name, date_str),
+                tags=(str(filepath),),
+            )
+
+        if not macro_files:
+            self._set_status("No macros found. Record one first!")
+
+    def _get_selected_macro_path(self) -> Optional[Path]:
+        """Get the path of the currently selected macro."""
+        selection = self.macro_tree.selection()
+        if not selection:
+            return None
+
+        # Get the filepath from the item's tags
+        item = selection[0]
+        tags = self.macro_tree.item(item, "tags")
+        if tags:
+            return Path(tags[0])
+        return None
+
+    def _on_macro_double_click(self, event) -> None:
+        """Handle double-click on macro list item."""
+        self._on_run_selected()
+
+    def _on_run_selected(self) -> None:
+        """Run the selected macro from the list."""
+        filepath = self._get_selected_macro_path()
+        if not filepath:
+            messagebox.showwarning(
+                title="No Selection",
+                message="Please select a macro to run.",
+            )
+            return
+
+        self._run_macro(filepath)
 
     def _on_open_folder(self) -> None:
         """Open the MacroMaker data folder in the system file manager."""
         if open_data_directory():
             logger.info(f"Opened folder: {get_macros_directory().parent}")
         else:
-            # If automatic open failed, show the path in a dialog
             folder_path = get_macros_directory().parent
             messagebox.showinfo(
                 title="Data Folder",
@@ -291,77 +451,77 @@ class MainWindow:
             )
 
     def _on_ocr_toggle(self) -> None:
-        """
-        Handle OCR checkbox toggle - validate tesseract availability.
+        """Handle OCR checkbox toggle - validate tesseract and save setting."""
+        ocr_enabled = self.ocr_var.get()
 
-        When the user enables OCR, checks if tesseract is available.
-        If not found, opens a file picker to select the tesseract executable
-        and saves the path to settings for future use.
-        """
-        if not self.ocr_var.get():
-            # OCR being disabled, nothing to check
-            return
+        if ocr_enabled:
+            # Validate tesseract is available
+            tesseract_path = find_tesseract()
 
-        # Try to find tesseract
-        tesseract_path = find_tesseract()
+            if tesseract_path:
+                self._tesseract_path = tesseract_path
+                logger.info(f"Tesseract found: {tesseract_path}")
+                set_ocr_enabled(True)
+                return
 
-        if tesseract_path:
-            self._tesseract_path = tesseract_path
-            logger.info(f"Tesseract found: {tesseract_path}")
-            return
+            # Tesseract not found - prompt user
+            logger.warning("Tesseract not found in system PATH or common locations")
 
-        # Tesseract not found - prompt user to select it
-        logger.warning("Tesseract not found in system PATH or common locations")
-
-        result = messagebox.askyesno(
-            title="Tesseract Not Found",
-            message=(
-                "Tesseract OCR is required for OCR functionality but was not found.\n\n"
-                "Would you like to select the tesseract executable manually?"
-            ),
-        )
-
-        if not result:
-            # User declined - uncheck OCR
-            self.ocr_var.set(False)
-            return
-
-        # Open file picker for tesseract executable
-        filepath = filedialog.askopenfilename(
-            title="Select Tesseract Executable",
-            filetypes=[
-                ("Executable", "tesseract*"),
-                ("All files", "*.*"),
-            ],
-        )
-
-        if not filepath:
-            # User cancelled file picker - uncheck OCR
-            self.ocr_var.set(False)
-            return
-
-        # Validate the selected path
-        if validate_tesseract_at_path(filepath):
-            # Save to settings for future use
-            set_tesseract_path(filepath)
-            self._tesseract_path = filepath
-            logger.info(f"Tesseract configured: {filepath}")
-            messagebox.showinfo(
-                title="Tesseract Configured",
-                message=f"Tesseract path saved:\n{filepath}\n\nThis will be used for future OCR operations.",
-            )
-        else:
-            # Invalid selection - uncheck OCR
-            messagebox.showerror(
-                title="Invalid Tesseract",
+            result = messagebox.askyesno(
+                title="Tesseract Not Found",
                 message=(
-                    f"The selected file is not a valid tesseract executable:\n{filepath}"
+                    "Tesseract OCR is required for OCR functionality but was not found.\n\n"
+                    "Would you like to select the tesseract executable manually?"
                 ),
             )
-            self.ocr_var.set(False)
 
-    def _on_record(self) -> None:
-        """Handle Record button click - start recording in a background thread."""
+            if not result:
+                self.ocr_var.set(False)
+                return
+
+            # File picker for tesseract
+            from tkinter import filedialog
+
+            filepath = filedialog.askopenfilename(
+                title="Select Tesseract Executable",
+                filetypes=[
+                    ("Executable", "tesseract*"),
+                    ("All files", "*.*"),
+                ],
+            )
+
+            if not filepath:
+                self.ocr_var.set(False)
+                return
+
+            if validate_tesseract_at_path(filepath):
+                set_tesseract_path(filepath)
+                self._tesseract_path = filepath
+                set_ocr_enabled(True)
+                logger.info(f"Tesseract configured: {filepath}")
+                messagebox.showinfo(
+                    title="Tesseract Configured",
+                    message=f"Tesseract path saved:\n{filepath}",
+                )
+            else:
+                messagebox.showerror(
+                    title="Invalid Tesseract",
+                    message=f"Not a valid tesseract executable:\n{filepath}",
+                )
+                self.ocr_var.set(False)
+        else:
+            # OCR disabled
+            set_ocr_enabled(False)
+
+    def _set_controls_enabled(self, enabled: bool) -> None:
+        """Enable or disable mode selection controls."""
+        state = tk.NORMAL if enabled else tk.DISABLED
+        self.record_radio.config(state=state)
+        self.run_radio.config(state=state)
+        self.ocr_check.config(state=state)
+
+    def _on_start_record(self) -> None:
+        """Handle Start Recording button click."""
         if self.is_recording:
             return
 
@@ -374,7 +534,7 @@ class MainWindow:
             )
             return
 
-        # Sanitize filename (remove path separators and other problematic chars)
+        # Sanitize filename
         safe_name = "".join(
             c for c in macro_name if c.isalnum() or c in ("_", "-", ".")
         )
@@ -386,7 +546,12 @@ class MainWindow:
             return
 
         self.is_recording = True
-        self._set_buttons_enabled(enabled=False)
+        self._set_controls_enabled(enabled=False)
+        self.start_record_button.config(state=tk.DISABLED)
+
+        # Show logs
+        self._show_logs()
+        self._clear_logs()
         self._set_status("Recording... (Press ESC or move to corner to stop)")
 
         # Start recording in background thread
@@ -398,50 +563,36 @@ class MainWindow:
         )
         thread.start()
 
-    def _record_thread(self, macro_name: str, use_ocr: bool) -> None:
-        """
-        Recording thread - runs the MacroMaker recording in the background.
+    def _clear_logs(self) -> None:
+        """Clear the log text widget."""
+        self.log_text.config(state=tk.NORMAL)
+        self.log_text.delete("1.0", tk.END)
+        self.log_text.config(state=tk.DISABLED)
 
-        Parameters
-        ----------
-        macro_name : str
-            The name for the recorded macro file.
-        use_ocr : bool
-            Whether to enable OCR text detection.
-        """
+    def _record_thread(self, macro_name: str, use_ocr: bool) -> None:
+        """Recording thread - runs MacroMaker recording in background."""
         try:
-            # Use tesseract path if one was configured during OCR checkbox validation
             config = Config(tesseract_path=self._tesseract_path)
             maker = MacroMaker(config=config)
 
-            # Temporarily override the save filename
-            original_save = maker._save_sequence
-
             def custom_save() -> str:
-                """Save sequence to platformdirs location with custom name."""
+                """Save sequence to macros directory with custom name."""
                 from . import __version__
 
-                # Generate filename with timestamp for uniqueness
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
                 filename = f"{macro_name}_{timestamp}.yaml"
-
-                # Save to platformdirs location
                 macros_dir = get_macros_directory()
                 filepath = macros_dir / filename
 
-                # Create sequence data
                 sequence_data = maker.sequence_io.create_sequence_data(
                     version=__version__,
                     screen_size=maker.screen_size,
                     clicks=maker.clicks,
                 )
-
-                # Save to file
                 maker.sequence_io.save_sequence(
                     filename=str(filepath),
                     sequence_data=sequence_data,
                 )
-
                 return str(filepath)
 
             maker._save_sequence = custom_save
@@ -450,7 +601,6 @@ class MainWindow:
             filepath = maker.record(use_ocr=use_ocr)
             logger.info(f"Recording saved to: {filepath}")
 
-            # Update GUI on main thread
             self.root.after(0, self._on_record_complete, filepath)
 
         except Exception as e:
@@ -458,82 +608,49 @@ class MainWindow:
             self.root.after(0, self._on_record_error, str(e))
 
     def _on_record_complete(self, filepath: str) -> None:
-        """
-        Called on main thread when recording completes successfully.
-
-        Parameters
-        ----------
-        filepath : str
-            Path to the saved recording file.
-        """
+        """Called when recording completes successfully."""
         self.is_recording = False
-        self._set_buttons_enabled(enabled=True)
-        self._set_status(f"Recording saved: {filepath}")
+        self._set_controls_enabled(enabled=True)
+        self.start_record_button.config(state=tk.NORMAL)
+        self._set_status(f"Recording saved: {os.path.basename(filepath)}")
 
     def _on_record_error(self, error: str) -> None:
-        """
-        Called on main thread when recording fails.
-
-        Parameters
-        ----------
-        error : str
-            Error message.
-        """
+        """Called when recording fails."""
         self.is_recording = False
-        self._set_buttons_enabled(enabled=True)
+        self._set_controls_enabled(enabled=True)
+        self.start_record_button.config(state=tk.NORMAL)
         self._set_status(f"Recording failed: {error}")
         messagebox.showerror(title="Recording Error", message=error)
 
-    def _on_run(self) -> None:
-        """Handle Run button click - open file picker and start playback."""
+    def _run_macro(self, filepath: Path) -> None:
+        """Start running a macro file."""
         if self.is_running:
             return
 
-        # Open file picker, starting in the macros directory
-        macros_dir = get_macros_directory()
-        filepath = filedialog.askopenfilename(
-            title="Select Macro File",
-            initialdir=str(macros_dir),
-            filetypes=[
-                ("YAML files", "*.yaml"),
-                ("YAML files", "*.yml"),
-                ("All files", "*.*"),
-            ],
-        )
-
-        if not filepath:
-            return  # User cancelled
-
         self.is_running = True
-        self._set_buttons_enabled(enabled=False)
-        self._set_status(f"Running: {os.path.basename(filepath)}")
+        self._set_controls_enabled(enabled=False)
 
-        # Start playback in background thread
+        # Show logs
+        self._show_logs()
+        self._clear_logs()
+        self._set_status(f"Running: {filepath.name}")
+
         thread = threading.Thread(
             target=self._run_thread,
-            args=(filepath,),
+            args=(str(filepath),),
             daemon=True,
         )
         thread.start()
 
     def _run_thread(self, filepath: str) -> None:
-        """
-        Playback thread - runs the macro in the background.
-
-        Parameters
-        ----------
-        filepath : str
-            Path to the macro file to run.
-        """
+        """Playback thread - runs macro in background."""
         try:
-            config = Config()  # Use defaults
+            config = Config(tesseract_path=self._tesseract_path)
             maker = MacroMaker(config=config)
 
             logger.info(f"Running macro: {filepath}")
-            # interactive=False prevents blocking input() prompts in GUI
             maker.run(filename=filepath, interactive=False)
 
-            # Update GUI on main thread
             self.root.after(0, self._on_run_complete)
 
         except Exception as e:
@@ -541,24 +658,25 @@ class MainWindow:
             self.root.after(0, self._on_run_error, str(e))
 
     def _on_run_complete(self) -> None:
-        """Called on main thread when playback completes successfully."""
+        """Called when playback completes successfully."""
         self.is_running = False
-        self._set_buttons_enabled(enabled=True)
+        self._set_controls_enabled(enabled=True)
         self._set_status("Playback completed")
 
-    def _on_run_error(self, error: str) -> None:
-        """
-        Called on main thread when playback fails.
+        # Switch back to macro list if in Run mode
+        if self.mode_var.get() == self.MODE_RUN:
+            self._on_mode_change()
 
-        Parameters
-        ----------
-        error : str
-            Error message.
-        """
+    def _on_run_error(self, error: str) -> None:
+        """Called when playback fails."""
         self.is_running = False
-        self._set_buttons_enabled(enabled=True)
+        self._set_controls_enabled(enabled=True)
         self._set_status(f"Playback failed: {error}")
         messagebox.showerror(title="Playback Error", message=error)
+
+        # Switch back to macro list if in Run mode
+        if self.mode_var.get() == self.MODE_RUN:
+            self._on_mode_change()
 
     def _on_close(self) -> None:
         """Handle window close event."""

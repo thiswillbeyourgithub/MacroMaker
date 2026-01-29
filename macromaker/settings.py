@@ -209,6 +209,33 @@ def set_tesseract_path(path: str) -> None:
     logger.info(f"Tesseract path saved: {path}")
 
 
+def get_ocr_enabled() -> bool:
+    """
+    Get the OCR enabled setting.
+
+    Returns
+    -------
+    bool
+        True if OCR is enabled by default, False otherwise.
+    """
+    settings = load_settings()
+    return settings.get("ocr_enabled", False)
+
+
+def set_ocr_enabled(enabled: bool) -> None:
+    """
+    Save the OCR enabled setting.
+
+    Parameters
+    ----------
+    enabled : bool
+        Whether OCR should be enabled by default.
+    """
+    settings = load_settings()
+    settings["ocr_enabled"] = enabled
+    save_settings(settings)
+
+
 def validate_tesseract_at_path(path: str) -> bool:
     """
     Validate that tesseract exists and works at the given path.
